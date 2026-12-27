@@ -371,7 +371,6 @@ export const drawerLayoutFixtureProps: ComponentProps<typeof BLESettingsDrawer> 
     onRefreshStm32UpdateControlStatus: noopAsync,
     onWriteStm32UpdateControl: async () => null,
     onRefreshCardStatus: noop,
-    onRefreshCardLogDetailStatus: noop,
     onRefreshCardLogSettingsStatus: noop,
     onWriteCardLogSettings: noop,
     onBrowserLogIntervalMsChange: () => true,

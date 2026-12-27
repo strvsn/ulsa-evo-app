@@ -4,6 +4,7 @@ import { normalizeBleUserMessage } from './normalizeBleUserMessage';
 describe('normalizeBleUserMessage', () => {
   it('normalizes external Bluetooth branding without regard to letter case', () => {
     expect(normalizeBleUserMessage('Bluetooth is unavailable')).toBe('BLE is unavailable');
+    expect(normalizeBleUserMessage('Blue Tooth / ブルートゥースの権限')).toBe('BLE / BLEの権限');
     expect(normalizeBleUserMessage('bluetooth permission denied')).toBe('BLE permission denied');
     expect(normalizeBleUserMessage('BLUETOOTH adapter failed')).toBe('BLE adapter failed');
   });

@@ -12,6 +12,7 @@
   --drawer-copy-weight: 500;
   --drawer-copy-line-height: 1.55;
   --drawer-accent: #5eead4;
+  --drawer-on-accent: #09272c;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   color: var(--drawer-text);
 }
@@ -27,7 +28,6 @@
     radial-gradient(circle at 0% 0%, rgba(94, 234, 212, 0.1), transparent 32%),
     linear-gradient(150deg, #08151e, #10222e);
   border-right-color: rgba(151, 190, 204, 0.2);
-  box-shadow: 28px 0 90px rgba(0, 0, 0, 0.46);
 }
 
 .ble-settings-header {
@@ -135,7 +135,7 @@
   border-radius: 14px;
   background: var(--drawer-surface);
   border-color: var(--drawer-border);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--instrument-card-shadow);
 }
 
 .ble-settings-card-header {
@@ -205,36 +205,23 @@
   color: #ff9a9a;
 }
 
+/* Native and Ionic saves share the selected-control palette. */
 .ble-settings-drawer button.device-setting-save {
-  border: 1px solid #e36a76;
-  background: #c93645;
-  color: #ffffff;
-  box-shadow: 0 6px 16px rgba(201, 54, 69, 0.24);
+  border: 1px solid var(--drawer-accent);
+  background: var(--drawer-accent);
+  color: var(--drawer-on-accent);
+  box-shadow: none;
 }
 
 .ble-settings-drawer ion-button.device-setting-save {
-  --background: #c93645;
-  --background-hover: #d74655;
-  --background-activated: #ad2937;
-  --border-color: #e36a76;
+  --background: var(--drawer-accent);
+  --background-hover: color-mix(in srgb, var(--drawer-accent) 94%, var(--drawer-on-accent));
+  --background-activated: color-mix(in srgb, var(--drawer-accent) 86%, var(--drawer-on-accent));
+  --border-color: var(--drawer-accent);
   --border-style: solid;
   --border-width: 1px;
-  --box-shadow: 0 6px 16px rgba(201, 54, 69, 0.24);
-  --color: #ffffff;
-}
-
-.ble-settings-drawer-light button.device-setting-save {
-  border-color: #9e1f2d;
-  background: #b42332;
-  color: #ffffff;
-}
-
-.ble-settings-drawer-light ion-button.device-setting-save {
-  --background: #b42332;
-  --background-hover: #c83242;
-  --background-activated: #941a27;
-  --border-color: #9e1f2d;
-  --color: #ffffff;
+  --box-shadow: none;
+  --color: var(--drawer-on-accent);
 }
 
 .card-log-auto-start-control {
@@ -554,6 +541,7 @@
   --drawer-secondary: #526b77;
   --drawer-copy: #405762;
   --drawer-accent: #006d69;
+  --drawer-on-accent: #fff;
 }
 
 /* Explanatory copy uses one typography contract across every settings tab. */
@@ -626,4 +614,50 @@
 .ble-settings-drawer-light .ble-settings-nav-item.active :is(ion-icon, .ulsa-icon),
 .ble-settings-drawer-light .ble-settings-nav-item.active small {
   color: #186f6d;
+}
+
+.alias-fields {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 10px;
+  margin: 8px 0 12px;
+  color: var(--drawer-text);
+}
+
+.alias-fields label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--drawer-secondary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.alias-fields input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  appearance: none;
+  border: 1px solid var(--drawer-border);
+  border-radius: 10px;
+  background: var(--drawer-surface);
+  color: var(--drawer-text);
+  padding: 8px 12px;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.alias-fields input:focus-visible {
+  outline: 2px solid var(--drawer-accent);
+}
+
+.alias-fields input::placeholder {
+  color: var(--drawer-secondary);
+}
+
+.alias-fields button.ble-settings-action-button {
+  width: 100%;
+  min-height: 44px;
 }

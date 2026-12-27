@@ -99,6 +99,7 @@ const controlStatus = {
   portalActive: true,
   updating: false,
   hasCredentials: true,
+  physicalAuthGranted: true,
   error: false,
   uploadedBytes: 0,
   totalBytes: 0,

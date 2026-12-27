@@ -77,7 +77,7 @@ describe('settings drawer compact actions', () => {
     visitHarness('connected');
 
     cy.contains('.ble-settings-nav-item > span', '計測設定').click();
-    cy.contains('センサーを見分けるため、0〜255の任意の番号を設定できます。')
+    cy.contains('0〜255の番号で本体を区別します。保存するとすぐ反映されます。')
       .should('be.visible');
     cy.get('[data-testid="i2c-address-input"]').should('not.exist');
     cy.contains('I2C Address').should('not.exist');
@@ -92,4 +92,71 @@ describe('settings drawer compact actions', () => {
       expect(button!.getBoundingClientRect().width).to.be.greaterThan(44);
     });
   });
+});
+
+describe('Material log interval selection', () => {
+  for (const theme of ['light', 'dark']) {
+    it(`keeps selected text on a contrasting surface in ${theme} mode`, () => {
+      cy.viewport(393, 852);
+      cy.visit(`/cypress/drawer-layout-harness.html?mode=md&scenario=connected&theme=${theme}`);
+      cy.contains('.ble-settings-nav-item > span', 'カード/ログ').click();
+      const selected = '.log-interval-target-segment ion-segment-button.md.segment-button-checked';
+      const background = theme === 'light' ? 'rgb(0, 109, 105)' : 'rgb(94, 234, 212)';
+      const foreground = theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(9, 39, 44)';
+      cy.get(selected).should('contain', 'カード').and('have.css', 'background-color', background);
+      cy.get(selected).should('have.css', 'color', foreground);
+      cy.contains('.log-interval-target-segment ion-segment-button', 'アプリ').click();
+      cy.get(selected).should('contain', 'アプリ').and('have.css', 'background-color', background);
+      cy.get(selected).should('have.css', 'color', foreground);
+    });
+  }
+});
+
+it('keeps warnings visible with technical details closed and reveals them on demand', () => {
+  visitHarness('connected');
+  cy.contains('.ble-settings-nav-item', 'カード/ログ').click();
+  cy.contains('button', '記録間隔へ').should('not.exist');
+  cy.contains('button', 'アプリ内ログへ').should('not.exist');
+  cy.contains('エラーで停止').should('be.visible');
+  cy.contains('カード形式').should('not.be.visible');
+  cy.contains('summary', 'カードの詳細').click();
+  cy.contains('カード形式').should('be.visible');
+  cy.contains('summary', 'カードの詳細').click();
+  cy.contains('長時間の記録にはカード内保存').should('have.class', 'warning')
+    .and('have.css', 'border-inline-start-width', '3px');
+  cy.contains('保存可能量が不足').should('have.class', 'danger')
+    .and('have.css', 'border-inline-start-width', '3px');
+  cy.contains('summary', '保存の詳細（最長').click();
+  cy.contains('実効書込み可能量').scrollIntoView().should('be.visible');
+  cy.contains('summary', '保存済みログの書き出し').click();
+  cy.contains('ログはアプリ内に保存されます').should('not.have.class', 'ble-settings-message');
+  cy.get('.browser-log-session-table').should('exist');
+});
+
+describe('shared card and dialog shadows', () => {
+  for (const theme of ['light', 'dark']) {
+    it(`matches dashboard, settings and BLE card shadows in ${theme} mode`, () => {
+      const mode = theme === 'light' ? 'md' : 'ios';
+      const expected = theme === 'light' ? 'rgba(35, 58, 70, 0.12)' : 'rgba(0, 0, 0, 0.16)';
+      const card = `${expected} 0px 12px 32px 0px`;
+      const dialog = 'rgba(3, 19, 28, 0.42) 0px 24px 72px 0px';
+      cy.viewport(834, 1194);
+      cy.visit('/cypress/log-recording-harness.html?theme=' + theme);
+      cy.get('.log-recording-card').should('have.css', 'box-shadow', card);
+      cy.visit('/cypress/drawer-layout-harness.html?scenario=connected&mode=' + mode + '&theme=' + theme);
+      cy.get('.ble-settings-card').first().should(($el) => {
+        const slate = $el.closest('.ble-settings-drawer-slate').length && theme === 'dark';
+        expect($el.css('box-shadow')).to.equal(slate ? 'rgba(5, 18, 26, 0.16) 0px 12px 32px 0px' : card);
+      });
+      cy.get('.ble-settings-drawer-panel').should('have.css', 'box-shadow').and('contain', '24px 0px 72px');
+      cy.visit('/cypress/ble-device-list-harness.html?mode=' + mode + '&theme=' + theme);
+      cy.get('html[data-ble-presented=true]').should('exist');
+      cy.get('.ble-device-card').first().should('have.css', 'box-shadow', card);
+      cy.get('.ble-modal').shadow().find('[part="content"]').should('have.css', 'box-shadow', dialog);
+      cy.get('.ble-modal-footer ion-button').shadow().find('button').should('have.css', 'box-shadow', 'none');
+      cy.visit('/cypress/firmware-update-harness.html?stage=ready');
+      cy.get('html[data-ota-presented=true]').should('exist');
+      cy.get('.firmware-update-modal').shadow().find('[part="content"]').should('have.css', 'box-shadow', dialog);
+    });
+  }
 });

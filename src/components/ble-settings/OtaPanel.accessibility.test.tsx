@@ -49,7 +49,9 @@ vi.mock('../../services/ota/nativeSoftAp', async () => {
 
 const release: Esp32FirmwareReleaseOption = {
   id: 'release-1',
-  tagName: 'v1.2.3',
+  tagName: 'esp32-fw-20260705134109',
+  assetName: 'firmware.bin',
+  firmwareSha256: 'ac52e9292606efd463c0e38e9fdf3e17923bc9ba1bf61ae7e1a6a7263f376b8e',
   title: 'ESP32 v1.2.3',
   publishedAt: '2026-08-09T00:00:00Z',
   size: 1024,
@@ -58,7 +60,7 @@ const release: Esp32FirmwareReleaseOption = {
 };
 
 const otaControlStatus: OtaControlStatus = {
-  protocolVersion: 1,
+  protocolVersion: 2,
   lastOpCode: 0,
   lastOp: 'read',
   resultCode: 0,
@@ -89,7 +91,7 @@ const httpStatus: Esp32OtaHttpStatus = {
   progress: 0,
   uploadedBytes: 0,
   totalBytes: 0,
-  remainingSeconds: 0,
+  remainingSeconds: 120,
   firmwareVersion: '1.2.2',
   error: null,
 };
@@ -115,7 +117,11 @@ describe('OtaPanel accessibility', () => {
     vi.clearAllMocks();
     vi.stubGlobal('confirm', vi.fn(() => true));
     mocks.fetchReleases.mockResolvedValue([release]);
-    mocks.downloadFirmware.mockResolvedValue(new File(['firmware'], 'firmware.bin'));
+    const legacy = new Uint8Array(1024);
+    legacy.set([0xe9, 5]);
+    legacy[12] = 5;
+    new DataView(legacy.buffer).setUint32(32, 0xabcd5432, true);
+    mocks.downloadFirmware.mockResolvedValue(new File([legacy], 'firmware.bin'));
     mocks.readStatus.mockResolvedValue(httpStatus);
     mocks.uploadFirmware.mockImplementation(async (_session, _file, onProgress) => {
       onProgress?.({ loaded: 42, total: 100, percent: 42 });
@@ -161,11 +167,26 @@ describe('OtaPanel accessibility', () => {
       />
     );
 
-    expect(await screen.findByRole('heading', { name: 'アプリ接続にはファームウェア更新が必要です' })).toBeInTheDocument();
-    expect(screen.getByText(/基本機能のみが実装された「工場出荷ファーム」/)).toBeInTheDocument();
-    expect(screen.getByText(/ワイヤレス接続やログ機能/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'ULSA EVOをアプリと連携するには' })).toBeInTheDocument();
+    expect(screen.getByText(/工場出荷時のULSA EVOには、基本機能のみが搭載されています/)).toBeInTheDocument();
+    expect(screen.getByText(/本体にデモファームウェアをインストールしてください/)).toBeInTheDocument();
     const consents = screen.getByRole('group', { name: 'デモファームウェア利用条件' });
     expect(consents.querySelectorAll('input[type="checkbox"]')).toHaveLength(4);
+  });
+
+  it('blocks an unrelated image on the old firmware.bin path before connecting', async () => {
+    const data = new Uint8Array(1024);
+    const digest = await crypto.subtle.digest('SHA-256', data);
+    const firmwareSha256 = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+    mocks.fetchReleases.mockResolvedValue([{ ...release, firmwareSha256 }]);
+    mocks.downloadFirmware.mockResolvedValue(new File([data], 'firmware.bin'));
+    renderPanel();
+    const button = await screen.findByRole('button', { name: /FWを取得/ });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect((await screen.findByRole('alert')).textContent).toContain('更新アプリケーション');
+    expect(mocks.readStatus).not.toHaveBeenCalled();
+    expect(mocks.uploadFirmware).not.toHaveBeenCalled();
   });
 
   it('announces successful work politely and exposes transfer progress', async () => {

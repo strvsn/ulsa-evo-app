@@ -113,7 +113,7 @@ describe('stm32UpdatePanelHelpers', () => {
     const file = new File(['pkg'], release.assetName);
 
     expect(describePackage(null, release, false)).toBe('未取得');
-    expect(describePackage({ releaseId: release.id, file }, release, false)).toBe('1 KB 取得済み');
+    expect(describePackage({ releaseId: release.id, packageSha256: release.packageSha256, file }, release, false)).toBe('1 KB 取得済み');
   });
 
   it('keeps RDP1 admin packages out of the normal user selection list', () => {

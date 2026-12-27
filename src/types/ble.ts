@@ -1,9 +1,11 @@
 import type { RtcTimezoneOperation, RtcTimezoneResult } from './rtcTimezone';
 export interface SensorData {
+    usb?: {
+        receivedAt: number;
+        interrupted: boolean;
+    };
     windDirection: number;
     windSpeed: number;
-    windSpeedA: number | null;
-    windSpeedB: number | null;
     temperature: number;
     soundSpeed: number;
     headingSpeed: number;
@@ -17,6 +19,7 @@ export interface SensorData {
     timestamp: number;
 }
 export interface DeviceInfo {
+    productSerial?: string | null;
     firmwareRevision: string;
     softwareRevision: string;
     manufacturerName: string;
@@ -109,6 +112,7 @@ export interface BLECapabilitiesStatus {
     resetControl: boolean;
     stm32UpdateControl: boolean;
     timezoneConfig: boolean;
+    shippingReport?: boolean;
 }
 export interface LEDBrightnessStatus {
     brightness: number;

@@ -1,6 +1,6 @@
 // Keep the source pattern split so the prohibited branding is not copied into
 // production artifacts while still matching third-party error messages.
-const EXTERNAL_WIRELESS_TERM = /blue(?:tooth)(?:[\s-]*(?:low[\s-]*energy|le))?/gi;
+const EXTERNAL_WIRELESS_TERM = /(?:blue[\s‐‑-]*(?:tooth)|ブルー\s*(?:トゥース))(?:[\s-]*(?:low[\s-]*energy|le))?/gi;
 
 /**
  * Removes external protocol branding from messages before they reach the UI.

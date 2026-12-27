@@ -2,9 +2,9 @@
 
 ## 1. 概要
 
-本仕様書は、Ionic Reactアプリケーションにおける超音波風速計（ULSA）とのBLE（Bluetooth Low Energy）通信機能の実装について記述します。
+本仕様書は、Ionic Reactアプリケーションにおける超音波風速計（ULSA）とのBLE通信機能の実装について記述します。
 
-Web ブラウザ版と Capacitor/iOS native 版の挙動互換性は [`WEB_CAPACITOR_IOS_COMPATIBILITY_RULES.md`](./WEB_CAPACITOR_IOS_COMPATIBILITY_RULES.md) を優先する。BLE 仕様変更時は、platform 差分を adapter 層へ閉じ込め、接続状態、標準計測 notify、計測値表示、parse error の意味を両 platform で揃える。
+Web ブラウザ版と Capacitor 版で BLE の挙動を統一する。BLE 仕様変更時は、platform 差分を adapter 層へ閉じ込め、接続状態、標準計測 notify、計測値表示、parse error の意味を両 platform で揃える。
 
 ### 1.1 対象デバイス
 
@@ -62,6 +62,7 @@ Web ブラウザ版と Capacitor/iOS native 版の挙動互換性は [`WEB_CAPAC
 | Software Revision | `0x2A28` (`00002a28-0000-1000-8000-00805f9b34fb`) | string | Read |
 | Manufacturer Name | `0x2A29` | string | Read |
 | Model Number | `0x2A24` | string | Read |
+| Serial Number String | `0x2A25` (`00002a25-0000-1000-8000-00805f9b34fb`) | STM32から読めた非空の製品SN候補6バイトを大文字16進12桁で表したstring。無効/I²C取得不可/旧FWでは未提供。製造登録済みの証明ではない | Read |
 
 #### ULSA Wind Service (カスタム)
 
@@ -71,7 +72,6 @@ ULSA独自拡張は製品固有の128-bit UUID namespace `e147a12a-67ff-4249-930
 |------|------|-----|------|-----------|
 | Sound Speed | `e147a12a-67ff-4249-930b-c35d372ba001` | uint16 | 0.01 m/s | Read, Notify |
 | Heading Speed | `e147a12a-67ff-4249-930b-c35d372ba002` | int16 | 0.01 m/s | Read, Notify |
-| Wind Axis Speeds | `e147a12a-67ff-4249-930b-c35d372ba015` | int16 x 2 | 0.01 m/s | Read, Notify |
 | Sensor Status | `e147a12a-67ff-4249-930b-c35d372ba003` | 7バイト Device Status v2 | - | Read, Notify |
 | Sample Metadata | `e147a12a-67ff-4249-930b-c35d372ba009` | 12バイトstatus | - | Read, Notify |
 | SD Status | `e147a12a-67ff-4249-930b-c35d372ba004` | 8バイト構造体 | - | Read, Notify |
@@ -82,6 +82,9 @@ ULSA独自拡張は製品固有の128-bit UUID namespace `e147a12a-67ff-4249-930
 | LED Brightness | `e147a12a-67ff-4249-930b-c35d372ba00f` | 1バイトstatus/command | 8段階 | Read, Write, Notify |
 | LED Wind Reactive | `e147a12a-67ff-4249-930b-c35d372ba018` | 6バイトstatus / 1または3バイトcommand | 5テーマ | Read, Write, Notify |
 | RTC Timezone Control | `e147a12a-67ff-4249-930b-c35d372ba019` | 28バイトstatus / 6または14バイトcommand | UTC・IANA地域 | Read, Write |
+| Shipping Report Control | `e147a12a-67ff-4249-930b-c35d372ba01a` | 20バイトstatus / 4バイトLOAD | - | Read, Write |
+| Shipping Report Data | `e147a12a-67ff-4249-930b-c35d372ba01b` | ShippingReportV1 288バイト | 保存済み検査値 | Read |
+| Link History | `e147a12a-67ff-4249-930b-c35d372ba01c` | 20バイト、任意 | 切断診断 | Read |
 | OTA Control | `e147a12a-67ff-4249-930b-c35d372ba010` | 可変長status / 1バイトcommand | - | Read, Write, Notify |
 | STM32 Update Control | `e147a12a-67ff-4249-930b-c35d372ba016` | 可変長status / 互換1バイトまたは拡張prepare command | - | Read, Write, Notify |
 | Reset Control | `e147a12a-67ff-4249-930b-c35d372ba013` | 6バイトstatus / 1バイトcommand | - | Read, Write, Notify |
@@ -105,6 +108,27 @@ ESP32は主要データを診断値より優先するが、アプリは風向、
 
 この契約は通知を1つの独自payloadへ統合するものではない。各CharacteristicのRead/Notify、UUID、単位、符号は上表の仕様を維持し、Sample Metadataも診断情報に限定する。
 
+#### Link History と通知の復帰
+
+既存のULSA Windサービスに追加する任意の読み取り専用項目。書き込み・通知・識別用の固定アドレスは使わない。20バイト、リトルエンディアン。接続成立時に一度だけ試す。未対応、未知の版、サイズ違い、タイムアウトのときも計測を続ける。
+
+| オフセット | 長さ | 内容 |
+|---|---|---|
+| 0 | 1 | 形式1 |
+| 1 | 1 | ESP32の起動理由 |
+| 2 | 4 | 起動ごとに変わる識別値 |
+| 6 | 4 | 読み取り元の接続番号 |
+| 10 | 4 | 本体で直近に切れた接続番号。0は不明 |
+| 14 | 2 | NimBLE切断理由 |
+| 16 | 2 | 直前の接続間隔、1.25ms単位 |
+| 18 | 2 | 直前の監視タイムアウト、10ms単位 |
+
+同一個体の前回値を記憶している場合だけ照合する。起動識別値が変わった場合は再起動、同一の場合は前回の接続番号と直近に切れた番号が一致するときだけ切断理由を表示する。他端末の切断が後から起きた場合は不明扱い。起動識別値と接続番号は認証には使わない。本体はUSBで直近8件、アプリは同じ個体の直近20件のイベントをRAMに保持する。再起動後の履歴復元は行わない。
+
+前景で標準3項目の最終受信を個別に監視する。3秒超の途絶を表示し、再購読は5秒以上間隔を空けて各項目につき連続2回まで。全停止時にメタデータを取得できた場合は計測番号と本体時刻が進むか確認し、両方停止なら本体の確認を促す。通知再設定ではBLE接続とSDの記録操作を維持する。切断時はアプリ内CSVを区切り、同一個体で次の風速を受信すると新しいファイルに記録する。
+
+iOSではビルド前に `scripts/prepare-ble-reason.mjs` で8.1.3の切断通知にOSコードを追加する。パッケージ更新時は適用条件とSwift・JSの両経路を再検証する。GATT変更時の受入条件に、旧アプリ、新旧本体、既接続端末のキャッシュ保持、初回接続、最小MTU、複数端末を含める。
+
 #### Node IDの表示契約
 
 Node IDはユーザーが任意に設定できる`0..255`の表示ラベルであり、個体を一意に識別するsecurity identityではない。Sensor Statusは`[nodeId, dataValid, version, status, serviceStatus, activeCause, ntcReadingStatus]`の7バイトとする。v2を後方互換で受理し、現行v3は`dataValid=1`と`activeCause=LOW_TEMPERATURE`の組合せを計測可能な低温警告として許可する。`status`と`serviceStatus`はSTM32公開I2Cの同名レジスタ、`activeCause`は`ACTIVE_CAUSE`をそのまま転送する。各計測更新で標準値より先にNotifyし、接続直後はReadでも初期値を取得する。Notify開始に失敗してもRead可能なら2秒pollへ退避する。任意Characteristicとして扱い、取得失敗が標準計測notifyやBLE接続を妨げてはならない。
@@ -113,23 +137,11 @@ Node IDはユーザーが任意に設定できる`0..255`の表示ラベルで�
 
 Sensor Statusで`dataValid=0`でも標準計測Notifyの最新値、画面表示、CSV記録は更新する。エラー原因と無効状態を併記し、直前の正常値を現在値としてフリーズ表示しない。無効sampleは10分平均、合否、制御などの派生値から除外する。LOWTEMP v3は`dataValid=1`なので通常計測値と派生値を継続し、「低温警告」を表示する。
 
-#### Wind Axis Speeds payload
-
-A方向/B方向のセンサー軸別風速を、風速グラフの追加系列として表示するためのoptional characteristic。未対応firmwareではアプリはA/B系列を欠損扱いにし、既存の風速・風向・温度表示は継続する。
-
-
-ESP32は現行STM32公開I2C snapshotの互換性を維持するため、STM32から受け取った絶対風速 `Vabs` と風向 `dir` から `A = Vabs * sin(dir)`, `B = Vabs * cos(dir)` として算出する。この向きはSTM32 calc仕様の `windDirection = atan2(A.Vair, B.Vair)` と整合する。
-
-| Byte | 内容 | 型 | 変換 |
-|------|------|-----|------|
-| 0-1 | A direction wind speed | int16 LE | `m/s = raw / 100` |
-| 2-3 | B direction wind speed | int16 LE | `m/s = raw / 100` |
-
 ## 3. データフォーマット
 
 ### 3.1 Current Time Service (CTS) フォーマット
 
-PCF8563には常にUTCを保存する。Current Time Read/Notifyは保存UTCを本体に設定されたIANA地域へ変換した現地暦を返す。Local Time Information Readは標準UTC差と現在のDST差をBluetooth CTS標準形式で返す。
+PCF8563には常にUTCを保存する。Current Time Read/Notifyは保存UTCを本体に設定されたIANA地域へ変換した現地暦を返す。Local Time Information Readは標準UTC差と現在のDST差をCurrent Time Service（CTS）の標準形式で返す。
 
 Current Time Writeは地域設定済みの場合だけ受理する。DST開始時の存在しない現地時刻、DST終了時の曖昧な現地時刻は推測せず拒否する。新アプリはCurrent Time Writeを使わず、RTC Timezone ControlでUnix秒と地域を同時に設定する。
 
@@ -263,6 +275,9 @@ STM32 I2Cの公開出力周期が取得できる場合、ESP32はその値を記
 | 8-9 | Temperature | int16 (LE) | 0.01℃単位 |
 | 10-11 | Sound Speed | uint16 (LE) | 0.01 m/s単位 |
 | 12-13 | Heading Speed | int16 (LE) | 0.01 m/s単位 |
+| 14-19 | NFC接続用製品SN (拡張FWのみ) | 6バイト | PUBLIC製品SNの生6バイト。従来の0-13バイトを変更せず、20バイト長でのみ解釈する |
+
+NFC v2の広告末尾はPUBLIC製品SNそのものであり、MACアドレスやOSのBLE `deviceId`ではない。DIS 0x2A25は同じ6バイトを大文字12桁hexで返し、URL fragmentと広告は小文字12桁hexで表す。空値・無効SNまたはI²C取得不可ではDIS 0x2A25と広告末尾を出さず、アプリは旧14バイト広告を従来の手動BLE接続として扱う。現行STM32 I²C公開レジスタには製造登録フラグがないため、非空SNは登録済みの証明ではない。アプリ内のタグ作成は製造登録ではなく、接続中の本体から取得した有効なDIS製品SNから`#nfc=v2-<12桁小文字hex>`の個体指定URLを作る。広告末尾を取得できた場合はDISとの一致を確認し、取得できなければ書込み後に実機で自動接続を確認する。広告一致は候補の発見に限り、アプリは接続後にDIS Serial Numberを読み直してURLの製品SNと一致するまで計測Notifyを開始しない。旧v1のハッシュ式URL・広告値は新v2と互換扱いしない。
 
 現行のBLE sensor payloadには measurement frame id や timestamp は含まれない。ESP32内部の `WindData.timestamp` と STM32 I2C snapshot の `DATA_SEQ` はBLE GATTの各 sensor characteristic には公開されていないため、アプリはBLE受信時刻を `SensorData.timestamp` として付与する。adapter層で同一physical cycleを推定してsampleを間引く変更は、BLE contract側でframe id/timestampを公開してから行う。
 
@@ -306,7 +321,7 @@ RTC Flagsのbit2-4はDevice Health protocol v2で追加した。v1 firmwareで�
 
 ESP32は接続/切断、Device Mode更新、I2C Config処理、SD Status/SD Log Control更新、STM32 FW読取などのタイミングでDevice Healthを更新する。センサー10Hz通知に余計な負荷を加えないため、アプリは設定ドロワー表示中に約1.5秒周期でReadする。
 
-STM32 `REG_VERSION>=0x0D`では、`STM32 LAST_ERROR`の`0x0E`を`BOOT_EEPROM_READ`、`0x0F`を`BOOT_CRYPTO`、`0x10`を`BOOT_IDENTITY`として解釈する。アプリは工学表示だけでなく一般ユーザーのデバイス画面にも起動異常と「計測値は無効」を表示する。I2C設定画面では書込み操作を無効化する。Web BluetoothとCapacitor/iOSは同じformatterと共有UIを使用する。
+STM32 `REG_VERSION>=0x0D`では、`STM32 LAST_ERROR`の`0x0E`を`BOOT_EEPROM_READ`、`0x0F`を`BOOT_CRYPTO`、`0x10`を`BOOT_IDENTITY`として解釈する。アプリは工学表示だけでなく一般ユーザーのデバイス画面にも起動異常と「計測値は無効」を表示する。I2C設定画面では書込み操作を無効化する。Web版とCapacitor/iOS版は同じformatterと共有UIを使用する。
 
 ### 3.9 BLE Capabilities
 
@@ -372,7 +387,7 @@ Result codeは順に`0x00 ok`、`0x01 invalid_length`、`0x02 invalid_version`�
 
 ESP32はwrite callback内でLED制御を直接ブロックせず、識別要求をメインループ側へ渡して通常の `LedController.update()` で300 ms ON/OFFの識別点滅を最大30秒間進める。点滅中もBLE接続と計測通知を継続し、通常接続ボタンが押された場合はアプリが識別用の一時接続の切断完了を待ってから接続する。その接続が成立すると識別点滅を終了し、I2C計測中は接続時の水色LED表示へ戻る。未接続のまま30秒経過した場合は、その時点の通常LEDモード表示へ戻る。
 
-旧firmwareでCharacteristicが存在しない場合、アプリは識別失敗として表示するが、デバイス一覧表示と通常接続は継続する。Native iOS/Android版は通常のACK付きWriteを優先し、これが使えない環境だけ `Write Without Response` へフォールバックする。Write Without Responseを使う場合も一時接続を即時切断せず、ESP32側のwrite callbackへ届く時間を確保する。Web Bluetooth版はブラウザ標準のデバイス選択UIを使うため、未接続候補一覧からの識別ボタンはNative iOS/Android版を主対象とする。
+旧firmwareでCharacteristicが存在しない場合、アプリは識別失敗として表示するが、デバイス一覧表示と通常接続は継続する。ネイティブ版は通常のACK付きWriteを優先し、これが使えない環境だけ `Write Without Response` へフォールバックする。Write Without Responseを使う場合も一時接続を即時切断せず、ESP32側のwrite callbackへ届く時間を確保する。Web版はブラウザ標準のデバイス選択UIを使うため、未接続候補一覧からの識別ボタンはネイティブ版を主対象とする。
 
 ### 3.11 LED Brightness
 
@@ -449,7 +464,7 @@ ESP32のSoftAP OTAポータルを、BLE接続中に安全に準備・起動す�
 | 22 | IP Length | uint8 | 後続IP文字列長 |
 | 23.. | Strings | UTF-8 | SSID、password、token、IPをこの順に連結 |
 
-ブラウザ版とCapacitor/iOS版は同じBLE payloadを使う。現行アプリは非空のSSID/token/IPを持つsessionを受理し、Node IDは欠落、`0`、重複、BLE/HTTP間の不一致があっても転送可否に使わない。差異を表示する場合は非blocking warningとする。ブラウザ版ではWeb Bluetoothでsessionを取得し、OSのWi-Fi設定でSoftAPへ切り替えた後、アプリ画面から `http://<ip>/doUpdate?token=<token>` へmultipart uploadする。iOS版は `joinOnce=true`の`NEHotspotConfiguration`で更新用Wi-Fiへの接続を要求する。`apply`前に同一SSID設定を削除せず追加/更新し、`alreadyAssociated`を成功としてHTTP確認へ進める。Native errorはreason/domain/codeを保持し、`userDenied`は自動再applyしない。`pending`、`systemConfiguration`、`internal`、`unknown`だけ同一sessionで最大1回再試行する。STM32 flowではerror後も2.5秒上限のtoken付き`/stm32/status`を1回確認し、session/release一致で到達した場合だけ接続済みとして扱う。到達しなければ原因別案内と、BLE切断後も保持sessionで使える明示Step 2再試行を表示する。重複join要求はNative呼出し前に拒否し、無限loopや二重ダイアログを作らない。
+ブラウザ版とCapacitor/iOS版は同じBLE payloadを使う。現行アプリは非空のSSID/token/IPを持つsessionを受理し、Node IDは欠落、`0`、重複、BLE/HTTP間の不一致があっても転送可否に使わない。差異を表示する場合は非blocking warningとする。ブラウザ版ではBLEでsessionを取得し、OSのWi-Fi設定でSoftAPへ切り替えた後、アプリ画面から `http://<ip>/doUpdate?token=<token>` へmultipart uploadする。iOS版は `joinOnce=true`の`NEHotspotConfiguration`で更新用Wi-Fiへの接続を要求する。`apply`前に同一SSID設定を削除せず追加/更新し、`alreadyAssociated`を成功としてHTTP確認へ進める。Native errorはreason/domain/codeを保持し、`userDenied`は自動再applyしない。`pending`、`systemConfiguration`、`internal`、`unknown`だけ同一sessionで最大1回再試行する。STM32 flowではerror後も2.5秒上限のtoken付き`/stm32/status`を1回確認し、session/release一致で到達した場合だけ接続済みとして扱う。到達しなければ原因別案内と、BLE切断後も保持sessionで使える明示Step 2再試行を表示する。重複join要求はNative呼出し前に拒否し、無限loopや二重ダイアログを作らない。
 
 ESP32側はHTTP `/status?token=<token>` と `/doUpdate?token=<token>` を公開する。アプリはiOSのWi-Fi接続要求成功だけでは転送許可せず、purpose限定tokenで`/status?token=<token>` が成功し、BLE sessionと同じSSIDを返し、かつ `portalActive` または `updating` が真であることを確認してから `/doUpdate` へ進む。`nodeId`はABI/表示用であり、欠落や不一致を転送の拒否理由にしない。token不一致、SSID不一致、`.bin` 以外、OTA領域不足、Update API失敗はアップロード前後で拒否し、statusのerror flagまたはHTTP errorとしてアプリへ返す。
 
@@ -668,7 +683,7 @@ src/
 ├── services/
 │   └── ble/
 │       ├── IBLEAdapter.ts          # Web/Capacitor共通インターフェース
-│       ├── WebBLEAdapter.ts        # Web Bluetooth実装
+│       ├── WebBLEAdapter.ts        # Web版のBLE実装
 │       ├── CapacitorBLEAdapter.ts  # iOS/Android実装
 │       ├── BLEAdapterFactory.ts    # 実行環境ごとのadapter選択
 │       ├── bleConstants.ts         # BLE UUID source of truth
@@ -723,7 +738,6 @@ export const CHARACTERISTIC_UUIDS = {
   MODEL_NUMBER: '00002a24-0000-1000-8000-00805f9b34fb',
   SOUND_SPEED: 'e147a12a-67ff-4249-930b-c35d372ba001',
   HEADING_SPEED: 'e147a12a-67ff-4249-930b-c35d372ba002',
-  WIND_AXIS_SPEEDS: 'e147a12a-67ff-4249-930b-c35d372ba015',
   SENSOR_STATUS: 'e147a12a-67ff-4249-930b-c35d372ba003',
   SD_STATUS: 'e147a12a-67ff-4249-930b-c35d372ba004',
   I2C_CONFIG_CONTROL: 'e147a12a-67ff-4249-930b-c35d372ba005',
@@ -842,11 +856,6 @@ export const parseWindSpeed = (value: DataView): number => {
   return readUint16LE(value, 0) * 0.01;
 };
 
-// A/B方向風速解析 (0.01 m/s単位、符号付き)
-export const parseWindAxisSpeeds = (value: DataView) => ({
-  windSpeedA: readInt16LE(value, 0) * 0.01,
-  windSpeedB: readInt16LE(value, 2) * 0.01,
-});
 
 // 温度解析 (0.01℃単位、符号付き)
 export const parseTemperature = (value: DataView): number => {
@@ -1046,8 +1055,8 @@ Webのname-prefix候補は検出のためだけに使う。接続後に標準計
 
 | エラー | 原因 | 対処 |
 |--------|------|------|
-| BLE初期化失敗 | Bluetoothがオフ、未対応デバイス | エラーメッセージ表示 |
-| スキャン失敗 | 権限不足、Bluetoothオフ | エラーメッセージ表示 |
+| BLE初期化失敗 | BLEがオフ、未対応デバイス | エラーメッセージ表示 |
+| スキャン失敗 | 権限不足、BLEがオフ | エラーメッセージ表示 |
 | 接続失敗 | デバイス範囲外、タイムアウト | エラーメッセージ表示、再試行可能 |
 | 切断 | デバイス電源オフ、範囲外 | `NO DATA` に戻し、実測値を表示しない |
 | 時刻同期失敗 | 書き込み権限なし | エラーメッセージ表示 |
@@ -1073,6 +1082,19 @@ Webのname-prefix候補は検出のためだけに使う。接続後に標準計
 - [ ] ファームウェアOTA更新
 
 ---
+
+## 出荷成績書（Shipping Report V1）
+
+正確なwire offset、欠損flag、I2C/BLE状態遷移は[`contracts/shipping-report-v1.md`](../contracts/shipping-report-v1.md)を参照する。Capabilitiesのbyte7 bit1（0x02）は任意の成績書APIを示す。
+
+- 接続完了や標準Notify開始を待たせない。設定の「出荷成績書」を開くだけでは通信せず、明示的に「本体から読み取る」を押した時だけLOAD `[1,1,0,0]`を送る。取得中の再押下を禁止し、成功後は接続セッション内cacheを表示する。
+- Controlが同一epochのREADYになった後、Dataを標準long-readで288B取得し、schema/全長/CRC/予約領域/欠損/判定式を検証する。最後にControlのepoch/READY/CRCを再確認する。
+- 各GATTは2.5秒、全体は10秒。失敗してもBLE接続、通常計測Notify、ログ、I2C設定、EEPROMを変更しない。旧FWは未対応として表示する。
+- 完成snapshotは全BLE端末切断までESP32が固定する。STALEではすべての端末を切断して再接続する。アプリの成功cacheは接続世代内メモリのみで、切断・個体切替・世代変更で破棄する。
+- アプリ内の設定変更、STM32リセット、保守操作または既存モード観測で保守状態を検知するとcache/進行中jobを失効する。新しいpollは作らない。外部端末だけの変更を取得後cacheへ即通知する機能はこのRead-only Control契約にはない。
+- B型の公表比較は基準風速REFの0〜25m/sで`abs(actual-REF)<=max(0.05*abs(REF),0.3)`。風向/コンパス/GNSS/通常画面の単位設定による補正は行わない。範囲外・未知型式・欠損にPASSを作らない。
+- 数値表、点の色、仕様帯は同じ式を使用する。工場内の保存PASS/NGと公表仕様比較は別物で、風速のwire toleranceを工場±0.25等の代替として表示しない。温度/風向RMSは既存検査結果のみ。CRCは電子署名ではない。
+- 管理者情報・認証鍵・LUT/暗号化EEPROM全体・製造ログ時系列は配信しない。クラウド送信、永続cache、PDF出力は行わない。
 
 ## 改訂履歴
 

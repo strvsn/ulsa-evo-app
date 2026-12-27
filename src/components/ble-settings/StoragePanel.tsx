@@ -1,15 +1,16 @@
+import { RecordingTarget, type LogIntervalTarget } from './RecordingTarget';
+import { Numeric } from '../controls/FlipInput';
 import { IonIcon, IonInput, IonLabel, IonSegment, IonSelect, IonSelectOption, IonToggle, } from '@ionic/react';
 import { card, save, settings, sync } from 'ionicons/icons';
 import type { CardLogDetailStatus, CardLogSettingsStatus, CardLogSettingsWriteRequest, CardStatus } from '../../types/ble';
 import type { BrowserLogPreparedArchive, BrowserLogStatus } from '../../services/browserLog';
 import { formatCompactNumber, formatLastLogAge, formatLogInterval, formatReadTime, formatCardType, formatStorageMB, getExactCardLogRateOptions, getDraftCardLogIntervalMs, getCardLogSettingsValidationMessage, } from './formatters';
-import { InfoGrid, SectionCard, StatusItem, StatusSummary } from './primitives';
+import { AdvancedDetails, InfoGrid, SectionCard, StatusItem, StatusSummary } from './primitives';
 import { getControlOperationalState, IonicControlButton, IonicControlSegmentButton, NativeControlButton, } from '../controls';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { BrowserLogStoragePanel } from './BrowserLogStoragePanel';
 import { isValidBrowserLogIntervalMs, MAX_BROWSER_LOG_INTERVAL_MS, MIN_BROWSER_LOG_INTERVAL_MS, } from '../../hooks/logging/logRecordingPreferences';
 type CardLogInputMode = 'hz' | 'seconds';
-type LogIntervalTarget = 'card' | 'browser';
 const BROWSER_LOG_RATE_OPTIONS = [100, 200, 500, 1000] as const;
 type StoragePanelProps = {
     isConnected: boolean;
@@ -21,6 +22,7 @@ type StoragePanelProps = {
     cardLogSettingsStatus: CardLogSettingsStatus | null;
     cardLogSettingsLastReadAt: number | null;
     cardLogSettingsBusy: boolean;
+    usbRate?: number;
     browserLogIntervalMs: number;
     browserLogStatus: BrowserLogStatus;
     browserLogExportBusy: boolean;
@@ -41,10 +43,9 @@ type StoragePanelProps = {
     onCardLogInputModeChange: (value: CardLogInputMode) => void;
     onDraftCardLogIntervalChange: (value: string) => void;
     onRefreshCardStatus: () => void;
-    onRefreshCardLogDetailStatus: () => void;
     onWriteCardLogSettings: (request: CardLogSettingsWriteRequest) => void;
     onBrowserLogIntervalMsChange: (intervalMs: number) => boolean;
-    onPrepareBrowserLogExport: (scope?: string | string[]) => void;
+    onPrepareBrowserLogExport: (scope?: string | string[], includeInfo?: import('../../services/browserLog').BrowserLogExportPlan['includeInfo']) => void;
     onDeliverPreparedBrowserLogExport: () => void;
     onPrepareNextBrowserLogExport: () => void;
     onDiscardPreparedBrowserLogExport: () => void;
@@ -52,7 +53,7 @@ type StoragePanelProps = {
     onDeleteBrowserLogSession: (sessionId: string) => void;
     onDeleteAllBrowserLogs: () => void;
 };
-export const StoragePanel = ({ isConnected, isUpsideDown, cardStatus, cardStatusLastReadAt, cardLogDetailStatus, cardLogDetailLastReadAt, cardLogSettingsStatus, cardLogSettingsLastReadAt, cardLogSettingsBusy, browserLogIntervalMs, browserLogStatus, browserLogExportBusy, browserLogExportDisabled, browserLogExportTitle, browserLogPreparedArchive, browserLogNextExportBatch, browserLogExportNotice, browserLogExportError, browserLogMaintenanceOperation, browserLogMaintenanceError, cardLogInputMode, draftCardLogInterval, onCardLogInputModeChange, onDraftCardLogIntervalChange, onRefreshCardStatus, onRefreshCardLogDetailStatus, onWriteCardLogSettings, onBrowserLogIntervalMsChange, onPrepareBrowserLogExport, onDeliverPreparedBrowserLogExport, onPrepareNextBrowserLogExport, onDiscardPreparedBrowserLogExport, onRefreshBrowserLogs, onDeleteBrowserLogSession, onDeleteAllBrowserLogs, }: StoragePanelProps) => {
+export const StoragePanel = ({ isConnected, isUpsideDown, cardStatus, cardStatusLastReadAt, cardLogDetailStatus, cardLogDetailLastReadAt, cardLogSettingsStatus, cardLogSettingsLastReadAt, cardLogSettingsBusy, usbRate, browserLogIntervalMs, browserLogStatus, browserLogExportBusy, browserLogExportDisabled, browserLogExportTitle, browserLogPreparedArchive, browserLogNextExportBatch, browserLogExportNotice, browserLogExportError, browserLogMaintenanceOperation, browserLogMaintenanceError, cardLogInputMode, draftCardLogInterval, onCardLogInputModeChange, onDraftCardLogIntervalChange, onRefreshCardStatus, onWriteCardLogSettings, onBrowserLogIntervalMsChange, onPrepareBrowserLogExport, onDeliverPreparedBrowserLogExport, onPrepareNextBrowserLogExport, onDiscardPreparedBrowserLogExport, onRefreshBrowserLogs, onDeleteBrowserLogSession, onDeleteAllBrowserLogs, }: StoragePanelProps) => {
     const [logIntervalTarget, setLogIntervalTarget] = useState<LogIntervalTarget>('card');
     const [browserLogInputMode, setBrowserLogInputMode] = useState<CardLogInputMode>(browserLogIntervalMs < 1000 ? 'hz' : 'seconds');
     const [draftBrowserLogInterval, setDraftBrowserLogInterval] = useState(() => (formatCompactNumber(browserLogIntervalMs < 1000 ? 1000 / browserLogIntervalMs : browserLogIntervalMs / 1000)));
@@ -82,10 +83,31 @@ export const StoragePanel = ({ isConnected, isUpsideDown, cardStatus, cardStatus
         cardLogDraftIntervalMs !== null &&
         cardLogSettingsValidationMessage === null);
     return (<>
-      <SectionCard title="カード" icon={card} actions={(<IonicControlButton fill="outline" controlSize="C36" onClick={onRefreshCardStatus}>
+      <SectionCard title="カードの記録" icon={card} actions={(<IonicControlButton fill="outline" controlSize="C36" onClick={onRefreshCardStatus} operationalState={getControlOperationalState({
+                disabled: !isConnected,
+                disabledReason: 'BLE未接続です',
+            })}>
             <IonIcon icon={sync} slot="start"/>
-            更新
+            カードを更新
           </IonicControlButton>)}>
+        {cardLogDetailStatus ? (<>
+            <StatusSummary>
+              <StatusItem tone={cardLogDetailStatus.cardAvailable ? 'neutral' : 'attention'}>
+                {cardLogDetailStatus.cardAvailable ? 'カード利用可' : 'カード未検出'}
+              </StatusItem>
+              {!cardLogDetailStatus.recovering && !cardLogDetailStatus.inputPaused && !cardLogDetailStatus.errorStop && (<StatusItem tone={cardLogDetailStatus.loggingEnabled || cardLogDetailStatus.quiescent === false ? 'attention' : 'neutral'}>
+                  {cardLogDetailStatus.loggingEnabled ? '記録中'
+                    : cardLogDetailStatus.quiescent === false ? '処理中' : '停止中'}
+                </StatusItem>)}
+              {false}
+              {cardLogDetailStatus.slowWrite && <StatusItem tone="attention">書込みに時間がかかっています</StatusItem>}
+              {cardLogDetailStatus.errorStop && !cardLogDetailStatus.recovering && <StatusItem tone="critical">エラーで停止</StatusItem>}
+              {cardLogDetailStatus.inputPaused && <StatusItem tone="attention">計測モードへの復帰待ち</StatusItem>}
+              {cardLogDetailStatus.recovering && <StatusItem tone="attention">カード復旧中</StatusItem>}
+            </StatusSummary>
+            {!!cardLogDetailStatus.droppedLogCount && <p className="ble-settings-message danger" role="alert">欠測 {cardLogDetailStatus.droppedLogCount}行</p>}
+            {!!cardLogDetailStatus.uncertainLogCount && <p className="ble-settings-message warning" role="alert">保存未確認 {cardLogDetailStatus.uncertainLogCount}行</p>}
+          </>) : (<p>{isConnected ? '記録状況が不明です。「カードを更新」で確認してください。' : '本体に接続すると記録状況を確認できます。'}</p>)}
         {cardStatus ? (<>
             {cardCapacityAvailable && (<div className="browser-log-capacity card-storage-capacity" aria-label="カード保存容量">
                 <div className="browser-log-capacity-heading">
@@ -100,85 +122,56 @@ export const StoragePanel = ({ isConnected, isUpsideDown, cardStatus, cardStatus
                   <span>空き <strong>{formatStorageMB(cardStatus.freeSpaceMB)}</strong></span>
                 </div>
               </div>)}
-            <InfoGrid rows={[
-                {
-                    label: '状態',
-                    value: (<StatusItem tone={cardStatus.cardState >= 3 ? 'neutral' : cardStatus.cardState === 2 ? 'attention' : 'critical'}>
+            {(!cardLogDetailStatus || cardStatus.cardState < 3) && <InfoGrid rows={[
+                    {
+                        label: '状態',
+                        value: (<StatusItem tone={cardStatus.cardState >= 3 ? 'neutral' : cardStatus.cardState === 2 ? 'attention' : 'critical'}>
                     {cardStatus.cardState === 0 && '未初期化'}
                     {cardStatus.cardState === 1 && 'カードなし'}
                     {cardStatus.cardState === 2 && 'エラー'}
                     {cardStatus.cardState === 3 && '準備完了'}
                     {cardStatus.cardState === 4 && '記録中'}
                   </StatusItem>),
-                },
-                { label: 'カード形式', value: cardStatus.cardState >= 3 ? formatCardType(cardStatus) : '-' },
-                { label: '最終取得', value: formatReadTime(cardStatusLastReadAt) }
-            ]}/>
+                    }
+                ]}/>}
           </>) : (<p>カード情報は未取得です。非対応または未応答の場合も接続は維持します。</p>)}
-      </SectionCard>
-
-      <SectionCard title="カードログ詳細" icon={card} actions={(<IonicControlButton fill="outline" controlSize="C36" onClick={onRefreshCardLogDetailStatus} operationalState={getControlOperationalState({
-                disabled: !isConnected,
-                disabledReason: 'BLE未接続です',
-            })}>
-            <IonIcon icon={sync} slot="start"/>
-            更新
-          </IonicControlButton>)}>
-        {cardLogDetailStatus ? (<>
-            <StatusSummary>
-              <StatusItem tone={cardLogDetailStatus.cardAvailable ? 'neutral' : 'attention'}>
-                {cardLogDetailStatus.cardAvailable ? 'カード利用可' : 'カード未検出'}
-              </StatusItem>
-              <StatusItem tone={cardLogDetailStatus.loggingEnabled ? 'attention' : 'neutral'}>
-                {cardLogDetailStatus.loggingEnabled ? '記録中'
-                : cardLogDetailStatus.recordingRequested === false && cardLogDetailStatus.quiescent === false
-                    ? '停止処理中' : '停止中'}
-              </StatusItem>
-              {false}
-              {cardLogDetailStatus.slowWrite && <StatusItem tone="attention">書込みに時間がかかっています</StatusItem>}
-              {cardLogDetailStatus.errorStop && !cardLogDetailStatus.recovering && <StatusItem tone="critical">エラーで停止</StatusItem>}
-              {cardLogDetailStatus.inputPaused && <StatusItem tone="attention">計測モードへの復帰待ち</StatusItem>}
-              {cardLogDetailStatus.recovering && <StatusItem tone="attention">カード復旧中</StatusItem>}
-            </StatusSummary>
-            <InfoGrid rows={[
-                { label: 'ログ行数', value: cardLogDetailStatus.logCount },
-                { label: '同期確認済み', value: cardLogDetailStatus.syncedLogCount ?? '未対応・未取得' },
-                { label: '欠測', value: cardLogDetailStatus.droppedLogCount ?? '未対応・未取得' },
-                { label: '保存未確認', value: cardLogDetailStatus.uncertainLogCount ?? '未対応・未取得' },
-                { label: '保存待ち', value: cardLogDetailStatus.queueDepth ?? '未対応・未取得' },
-                {
-                    label: 'ログ周期',
-                    value: cardLogSettingsStatus ? formatLogInterval(cardLogSettingsStatus.currentIntervalMs) : `${cardLogDetailStatus.logRateHz} Hz`,
-                },
-                { label: '最終ログ', value: formatLastLogAge(cardLogDetailStatus.lastLogAgeSeconds) },
-                { label: '最終取得', value: formatReadTime(cardLogDetailLastReadAt) }
-            ]}/>
+        {(cardLogDetailStatus || cardStatus) && <AdvancedDetails title="カードの詳細">
+          {cardStatus && <InfoGrid rows={[
+                    { label: 'カード形式', value: cardStatus.cardState >= 3 ? formatCardType(cardStatus) : '-' },
+                    { label: '容量の最終取得', value: formatReadTime(cardStatusLastReadAt) }
+                ]}/>}
+          {cardLogDetailStatus && <>
+              <InfoGrid rows={[
+                    { label: 'ログ行数', value: cardLogDetailStatus.logCount },
+                    { label: '同期確認済み', value: cardLogDetailStatus.syncedLogCount ?? '未対応・未取得' },
+                    { label: '欠測', value: cardLogDetailStatus.droppedLogCount ?? '未対応・未取得' },
+                    { label: '保存未確認', value: cardLogDetailStatus.uncertainLogCount ?? '未対応・未取得' },
+                    { label: '保存待ち', value: cardLogDetailStatus.queueDepth ?? '未対応・未取得' },
+                    {
+                        label: 'ログ周期',
+                        value: cardLogSettingsStatus ? formatLogInterval(cardLogSettingsStatus.currentIntervalMs) : `${cardLogDetailStatus.logRateHz} Hz`,
+                    },
+                    { label: '最終ログ', value: formatLastLogAge(cardLogDetailStatus.lastLogAgeSeconds) },
+                    { label: '記録の最終取得', value: formatReadTime(cardLogDetailLastReadAt) }
+                ]}/>
             {false}
-          </>) : (<p>カードログ詳細は未取得です。未対応firmwareでは表示されません。</p>)}
+          </>}
+        </AdvancedDetails>}
       </SectionCard>
+      <BrowserLogStoragePanel status={browserLogStatus} exportBusy={browserLogExportBusy} exportDisabled={browserLogExportDisabled} exportTitle={browserLogExportTitle} preparedArchive={browserLogPreparedArchive} nextExportBatch={browserLogNextExportBatch} exportNotice={browserLogExportNotice} exportError={browserLogExportError} maintenanceOperation={browserLogMaintenanceOperation} maintenanceError={browserLogMaintenanceError} onPrepareExport={onPrepareBrowserLogExport} onDeliverPreparedExport={onDeliverPreparedBrowserLogExport} onPrepareNextExport={onPrepareNextBrowserLogExport} onDiscardPreparedExport={onDiscardPreparedBrowserLogExport} onRefresh={onRefreshBrowserLogs} onDeleteSession={onDeleteBrowserLogSession} onDeleteAll={onDeleteAllBrowserLogs}/>
 
-      <SectionCard title="ログ周期設定" icon={settings}>
-        <IonSegment className="log-interval-target-segment" value={logIntervalTarget} aria-label="ログ周期の保存先" onIonChange={(event) => {
-            const value = event.detail.value;
-            if (value === 'card' || value === 'browser')
-                setLogIntervalTarget(value);
-        }}>
-          <IonicControlSegmentButton controlSize="M44" selectionState={logIntervalTarget === 'card' ? 'on' : 'off'} tone="accent" value="card">
-            <IonLabel>カード</IonLabel>
-          </IonicControlSegmentButton>
-          <IonicControlSegmentButton controlSize="M44" selectionState={logIntervalTarget === 'browser' ? 'on' : 'off'} tone="accent" value="browser">
-            <IonLabel>アプリ</IonLabel>
-          </IonicControlSegmentButton>
-        </IonSegment>
+      <SectionCard title={usbRate === undefined ? '記録間隔を変更' : 'USBの記録間隔'} icon={settings}>
+        {usbRate === undefined && <RecordingTarget target={logIntervalTarget} onSelect={setLogIntervalTarget}/>}
 
-        {logIntervalTarget === 'card' ? cardLogSettingsStatus ? (<>
+        {usbRate !== undefined ? (<p className="ble-settings-note">USB接続中は、本体から受信した全件をアプリに記録します{usbRate ? `（${usbRate} Hz）` : ''}。カードの操作にはBLE接続が必要です。</p>) : logIntervalTarget === 'card' ? cardLogSettingsStatus ? (<>
             <div className="card-log-settings-header">
               <IonLabel>
                 <p>カード内ログの現在値</p>
                 <h3>{formatLogInterval(cardLogSettingsStatus.currentIntervalMs)}</h3>
               </IonLabel>
-              <StatusItem tone={cardLogSettingsStatus.persisted ? 'neutral' : 'attention'}>
-                {cardLogSettingsStatus.persisted ? '本体に保存済み' : '未保存'}
+              <StatusItem tone={cardLogSettingsStatus.persisted || cardLogSettingsStatus.defaultInterval ? 'neutral' : 'attention'}>
+                {cardLogSettingsStatus.persisted ? '周期を本体に保存済み'
+                : cardLogSettingsStatus.defaultInterval ? '標準周期を使用中' : '周期設定は未保存'}
               </StatusItem>
             </div>
             <div className="card-log-auto-start-control">
@@ -189,13 +182,15 @@ export const StoragePanel = ({ isConnected, isUpsideDown, cardStatus, cardStatus
                 autoStartEnabled: event.detail.checked,
             })}/>
               </div>
-              <p>次回の電源投入時にカードが検出された場合だけ開始します。現在の記録状態は変更しません。</p>
+              <p>次回の電源投入時にカードがあれば記録を開始します。現在の記録には影響しません。</p>
             </div>
-            <InfoGrid rows={[
+            <AdvancedDetails title="設定範囲と通信周期">
+              <InfoGrid rows={[
                 { label: '設定可能範囲', value: `${formatLogInterval(cardLogSettingsStatus.minIntervalMs)} - ${formatLogInterval(cardLogSettingsStatus.maxIntervalMs)}` },
                 { label: 'I2C出力周期', value: cardLogSettingsStatus.stm32IntervalMs ? formatLogInterval(cardLogSettingsStatus.stm32IntervalMs) : '未取得' },
                 { label: '設定最終取得', value: formatReadTime(cardLogSettingsLastReadAt) }
             ]}/>
+            </AdvancedDetails>
             <div className="card-log-settings-controls">
               <IonSegment value={cardLogInputMode} onIonChange={(event) => {
                 const value = event.detail.value;
@@ -234,7 +229,9 @@ export const StoragePanel = ({ isConnected, isUpsideDown, cardStatus, cardStatus
                   </IonSelect>
                 </label>) : (<label className="card-log-settings-field i2c-config-control">
                   <span>ログ周期</span>
+                  <Numeric label="ログ周期" value={draftCardLogInterval} change={onDraftCardLogIntervalChange} min={1} max={600} step={1} disabled={cardLogSettingsBusy}>
                   <IonInput aria-label="ログ周期" data-testid="card-log-settings-input" type="number" inputmode="decimal" value={draftCardLogInterval} min={1} max={600} step="1" placeholder="1-600" onIonInput={(event) => onDraftCardLogIntervalChange(String(event.detail.value ?? ''))} disabled={cardLogSettingsBusy}/>
+                </Numeric>
                 </label>)}
               <div className="card-log-settings-preview">
                 {cardLogDraftIntervalMs ? formatLogInterval(cardLogDraftIntervalMs) : '-'}
@@ -262,7 +259,7 @@ export const StoragePanel = ({ isConnected, isUpsideDown, cardStatus, cardStatus
                 </NativeControlButton>
               </div>
             </div>
-          </>) : (<p>カードログ周期設定は未取得です。未対応firmwareでは表示されません。</p>) : (<>
+          </>) : (<p>カードの記録間隔を取得できません。</p>) : (<>
             <div className="card-log-settings-header">
               <IonLabel>
                 <p>アプリ内ログの現在値</p>
@@ -271,7 +268,7 @@ export const StoragePanel = ({ isConnected, isUpsideDown, cardStatus, cardStatus
               <StatusItem tone="neutral">端末に保存済み</StatusItem>
             </div>
             <p className="card-log-settings-message">
-              BLE受信・ゲージ・チャートの更新周期は変更せず、設定周期ごとに最後に受信した1サンプルをCSVへ保存します。平均化しません。
+              指定間隔ごとに最新の値を保存します（平均なし）。画面の更新間隔は変わりません。
             </p>
             <div className="card-log-settings-controls">
               <IonSegment value={browserLogInputMode} onIonChange={(event) => {
@@ -304,12 +301,14 @@ export const StoragePanel = ({ isConnected, isUpsideDown, cardStatus, cardStatus
                   </IonSelect>
                 </label>) : (<label className="card-log-settings-field i2c-config-control">
                   <span>アプリログ周期</span>
+                  <Numeric label="アプリログ周期" value={draftBrowserLogInterval} change={setDraftBrowserLogInterval} min={1} max={600} step={1} disabled={browserLogStatus.active}>
                   <IonInput aria-label="アプリログ周期" data-testid="browser-log-settings-input" type="number" inputmode="decimal" value={draftBrowserLogInterval} min={1} max={600} step="1" placeholder="1-600" onIonInput={(event) => setDraftBrowserLogInterval(String(event.detail.value ?? ''))} disabled={browserLogStatus.active}/>
+                </Numeric>
                 </label>)}
               <div className="card-log-settings-preview">
                 {browserLogDraftIntervalMs ? formatLogInterval(browserLogDraftIntervalMs) : '-'}
               </div>
-              {browserLogStatus.active && (<p className="card-log-settings-message">アプリ内ログの記録中は周期を変更できません。</p>)}
+              {browserLogStatus.active && (<p className="ble-settings-message warning">アプリ内ログの記録中は周期を変更できません。</p>)}
               {browserLogSettingsValidationMessage && (<p className="card-log-settings-message">{browserLogSettingsValidationMessage}</p>)}
               <div className="ble-settings-inline-actions">
                 <NativeControlButton data-testid="browser-log-settings-save" className="ble-settings-action-button device-setting-save" controlSize="M44" controlVariant="primary" onClick={() => {
@@ -330,7 +329,5 @@ export const StoragePanel = ({ isConnected, isUpsideDown, cardStatus, cardStatus
             </div>
           </>)}
       </SectionCard>
-
-      <BrowserLogStoragePanel status={browserLogStatus} exportBusy={browserLogExportBusy} exportDisabled={browserLogExportDisabled} exportTitle={browserLogExportTitle} preparedArchive={browserLogPreparedArchive} nextExportBatch={browserLogNextExportBatch} exportNotice={browserLogExportNotice} exportError={browserLogExportError} maintenanceOperation={browserLogMaintenanceOperation} maintenanceError={browserLogMaintenanceError} onPrepareExport={onPrepareBrowserLogExport} onDeliverPreparedExport={onDeliverPreparedBrowserLogExport} onPrepareNextExport={onPrepareNextBrowserLogExport} onDiscardPreparedExport={onDiscardPreparedBrowserLogExport} onRefresh={onRefreshBrowserLogs} onDeleteSession={onDeleteBrowserLogSession} onDeleteAll={onDeleteAllBrowserLogs}/>
     </>);
 };

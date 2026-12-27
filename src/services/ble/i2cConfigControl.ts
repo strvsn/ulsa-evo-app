@@ -4,6 +4,8 @@ export const I2C_CONFIG_STATUS_V1_LENGTH = 16;
 export const I2C_CONFIG_STATUS_V2_LENGTH = 18;
 export const I2C_CONFIG_CLIENT_CONTRACT_VERSION = 2;
 
+export const I2C_CONFIG_FLAG_DIRTY = 0x01;
+
 export const I2C_CONFIG_OP_CODES: Record<I2cConfigOp, number> = {
   read: 0x00,
   setNodeId: 0x10,

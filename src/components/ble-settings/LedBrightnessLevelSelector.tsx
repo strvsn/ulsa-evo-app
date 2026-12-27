@@ -21,8 +21,8 @@ export const LedBrightnessLevelSelector = ({
   const selectedLabel = selectedLevel === 0
     ? '消灯'
     : `レベル ${selectedLevel} / ${LED_BRIGHTNESS_LEVELS.length - 1}`;
-  const handleInput = (levelValue: number | { lower: number; upper: number }) => {
-    if (typeof levelValue !== 'number') {
+  const commitLevel = (levelValue: number | { lower: number; upper: number }) => {
+    if (disabled || typeof levelValue !== 'number' || !Number.isFinite(levelValue)) {
       return;
     }
 
@@ -54,7 +54,7 @@ export const LedBrightnessLevelSelector = ({
           aria-label="LED輝度"
           aria-valuetext={selectedLabel}
           disabled={disabled}
-          onIonInput={(event) => handleInput(event.detail.value)}
+          onIonChange={(event) => commitLevel(event.detail.value)}
         />
       </div>
       <div className="led-brightness-level-axis" aria-hidden="true">

@@ -4,7 +4,7 @@ import type { Esp32OtaSession } from '../../services/ota/esp32OtaTransfer';
 import type { Stm32FirmwareReleaseOption } from '../../services/ota/stm32FirmwareReleaseCatalog';
 import type { NativeSoftApJoinResult } from '../../services/ota/nativeSoftAp';
 import type { Stm32PackageUploadProgress, Stm32UpdateHttpStatus } from '../../services/ota/stm32OtaTransfer';
-import type { OtaConnectionPhase } from './otaPanelHelpers';
+import { WIFI_JOIN_INSTRUCTION, type OtaConnectionPhase } from './otaPanelHelpers';
 import type { useStm32SafeWriteFlow } from './useStm32SafeWriteFlow';
 import { statusSessionMatchesRelease, STM32_MANUAL_WIFI_INSTRUCTION, STM32_MANUAL_WIFI_RETRY_INSTRUCTION, type CachedStm32Package, type Stm32PanelMessage } from './stm32UpdatePanelHelpers';
 import { FirmwareUpdateEntry } from './FirmwareUpdateEntry';
@@ -145,7 +145,7 @@ export const Stm32FirmwareUpdatePanelView = (props: Stm32FirmwareUpdatePanelView
       connectionPhase={props.connectionPhase} connectionRemainingSeconds={props.connectionRemainingSeconds}
       autoJoinAvailable={props.autoJoinAvailable}
       connectionInstruction={stage === 'connection' && props.connectionPhase === 'iosPrompt'
-        ? 'iPhoneのWi-Fi接続確認で「接続」を選んでください。' : undefined}
+        ? WIFI_JOIN_INSTRUCTION : undefined}
       manualSession={props.session}
       progress={stage === 'updating' ? stm32WriteProgress(props.httpStatus)
         : stage === 'checking' && flow.activeAction === 'upload' ? props.uploadProgress?.percent : undefined}

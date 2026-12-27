@@ -1,7 +1,7 @@
 import type { SensorData } from '../../types/ble';
-import type { NotificationStartResult, SensorFieldName, SensorStatusCallback } from './IBLEAdapter';
+import type { IBLEAdapter, NotificationStartResult, SensorFieldName, SensorStatusCallback } from './IBLEAdapter';
 import { CHARACTERISTIC_UUIDS, SERVICE_UUIDS } from './bleConstants';
-import { parseHeadingSpeed, parseSensorStatus, parseSoundSpeed, parseTemperature, parseWindAxisSpeeds, parseWindDirection, parseWindSpeed, } from './bleDataParser';
+import { parseHeadingSpeed, parseSensorStatus, parseSoundSpeed, parseTemperature, parseWindDirection, parseWindSpeed, } from './bleDataParser';
 import { logBLEDebug } from './bleLogger';
 type GetCharacteristic = (serviceUuid: string, characteristicUuid: string, warnOnFailure?: boolean) => Promise<BluetoothRemoteGATTCharacteristic | null>;
 const OPTIONAL_START_TIMEOUT_MS = 1500;
@@ -21,6 +21,7 @@ const withOptionalTimeout = async (task: Promise<unknown>): Promise<void> => {
     }
 };
 type StartWebBleSensorNotificationsOptions = {
+    enqueue: <T>(run: () => Promise<T>) => Promise<T>;
     getCharacteristic: GetCharacteristic;
     emitParsedSensorData: (update: () => void, changedField: SensorFieldName) => void;
     updateSensorData: (patch: Partial<SensorData>) => void;
@@ -29,6 +30,7 @@ type StartWebBleSensorNotificationsOptions = {
     removeCharacteristicListener: (characteristic: BluetoothRemoteGATTCharacteristic, handler: (event: Event) => void) => void;
     setSensorStatusPollInterval: (interval: ReturnType<typeof setInterval>) => void;
     isSessionActive: () => boolean;
+    installRepair?: (repair: NonNullable<IBLEAdapter['repairField']>) => void;
     stopSensorNotifications: () => Promise<void>;
 };
 type SensorNotificationDefinition = {
@@ -51,7 +53,6 @@ const createInitialNotificationResult = (): NotificationStartResult => ({
     optional: {
         soundSpeed: false,
         headingSpeed: false,
-        windAxisSpeeds: false,
         sensorStatus: false,
     },
     startedCount: 0,
@@ -103,17 +104,6 @@ const sensorNotificationDefinitions: SensorNotificationDefinition[] = [
         resultGroup: 'optional',
         resultKey: 'headingSpeed',
         parsePatch: (value) => ({ headingSpeed: parseHeadingSpeed(value) }),
-    },
-    {
-        label: 'WindAxisSpeeds',
-        serviceUuid: SERVICE_UUIDS.ULSA_WIND,
-        characteristicUuid: CHARACTERISTIC_UUIDS.WIND_AXIS_SPEEDS,
-        warnOnFailure: false,
-        changedField: 'windAxisSpeeds',
-        resultGroup: 'optional',
-        resultKey: 'windAxisSpeeds',
-        parsePatch: (value) => parseWindAxisSpeeds(value),
-        engineeringOnly: true,
     }
 ];
 const markNotificationStarted = (result: NotificationStartResult, group: SensorNotificationDefinition['resultGroup'], key: SensorNotificationDefinition['resultKey']): void => {
@@ -125,7 +115,12 @@ const markNotificationStarted = (result: NotificationStartResult, group: SensorN
     }
     result.startedCount++;
 };
-const registerNotifyCharacteristic = async (definition: SensorNotificationDefinition, result: NotificationStartResult, options: StartWebBleSensorNotificationsOptions): Promise<void> => {
+const subscribe = (options: StartWebBleSensorNotificationsOptions, characteristic: BluetoothRemoteGATTCharacteristic) => options.enqueue(async () => {
+    if (!options.isSessionActive())
+        throw new Error('通知が停止しました');
+    await characteristic.startNotifications();
+});
+const registerNotifyCharacteristic = async (definition: SensorNotificationDefinition, result: NotificationStartResult, options: StartWebBleSensorNotificationsOptions, listeners?: Map<SensorFieldName, () => void>): Promise<void> => {
     if (!options.isSessionActive())
         return;
     const characteristic = await options.getCharacteristic(definition.serviceUuid, definition.characteristicUuid, definition.warnOnFailure ?? true);
@@ -149,11 +144,12 @@ const registerNotifyCharacteristic = async (definition: SensorNotificationDefini
     };
     try {
         options.addCharacteristicListener(characteristic, handler);
-        await characteristic.startNotifications();
+        await subscribe(options, characteristic);
         if (!options.isSessionActive()) {
             options.removeCharacteristicListener(characteristic, handler);
             return;
         }
+        listeners?.set(definition.changedField, () => options.removeCharacteristicListener(characteristic, handler));
         markNotificationStarted(result, definition.resultGroup, definition.resultKey);
     }
     catch (error) {
@@ -189,10 +185,10 @@ const registerSensorStatus = async (result: NotificationStartResult, options: St
                     applyValue(value);
             };
             options.addCharacteristicListener(status, handler);
-            await status.startNotifications();
+            await subscribe(options, status);
             if (!options.isSessionActive())
                 return;
-            applyValue(await status.readValue());
+            applyValue(await options.enqueue(() => status.readValue()));
             if (!options.isSessionActive())
                 return;
             result.optional.sensorStatus = true;
@@ -207,7 +203,7 @@ const registerSensorStatus = async (result: NotificationStartResult, options: St
         const readSensorStatus = async () => {
             if (!options.isSessionActive())
                 return false;
-            const value = await status.readValue();
+            const value = await options.enqueue(() => status.readValue());
             if (!options.isSessionActive())
                 return false;
             options.emitParsedSensorData(() => {
@@ -261,13 +257,32 @@ export const startWebBleSensorNotifications = async (options: StartWebBleSensorN
         ESS: SERVICE_UUIDS.ENVIRONMENTAL_SENSING,
         ULSA_WIND: SERVICE_UUIDS.ULSA_WIND,
     });
+    const listeners = new Map<SensorFieldName, () => void>();
+    options.installRepair?.(async (field, current) => {
+        const definition = sensorNotificationDefinitions.find(d => d.changedField === field);
+        if (!definition || !current() || !options.isSessionActive())
+            return;
+        const characteristic = await options.getCharacteristic(definition.serviceUuid, definition.characteristicUuid, false);
+        if (!characteristic || !current() || !options.isSessionActive())
+            return;
+        listeners.get(field)?.();
+        listeners.delete(field);
+        await characteristic.stopNotifications().catch(() => undefined);
+        if (!options.isSessionActive())
+            return;
+        const started = createInitialNotificationResult();
+        await registerNotifyCharacteristic(definition, started, options, listeners);
+        if (!started.required[field])
+            throw new Error('Notification unavailable');
+    });
     for (const definition of sensorNotificationDefinitions) {
         if (definition.resultGroup !== 'required' || !options.isSessionActive())
             continue;
-        await registerNotifyCharacteristic(definition, result, options);
+        await registerNotifyCharacteristic(definition, result, options, listeners);
     }
     if (!Object.values(result.required).some(Boolean)) {
-        await options.stopSensorNotifications();
+        if (options.isSessionActive())
+            await options.stopSensorNotifications();
         throw new Error('標準センサー通知を1項目も開始できませんでした');
     }
     logBLEDebug(`標準通知登録完了: ${result.startedCount} キャラクタリスティック`);

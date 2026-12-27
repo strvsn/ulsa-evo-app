@@ -1,28 +1,42 @@
 import type { BLEParseErrorStats, BLEPlatformInfo, StandardSensorField } from '../../services/ble';
+import type { ShippingReportViewState } from '../../types/shippingReport';
 import type { BLECapabilitiesStatus, DeviceHealthStatus, DeviceInfo, DeviceModeStatus, DeviceResetStatus, DeviceResetTarget, I2cConfigStatus, I2cConfigWriteRequest, LEDBrightnessStatus, LEDWindReactiveConfig, LEDWindReactiveStatus, OtaControlOp, OtaControlStatus, RtcTimeStatus, SampleMetadataStatus, CardLogControlStatus, CardLogDetailStatus, CardLogSettingsStatus, CardLogSettingsWriteRequest, CardStatus, SensorData, Stm32FirmwareVersionStatus, Stm32UpdateControlOp, Stm32UpdateControlSessionBinding, Stm32UpdateControlStatus, } from '../../types/ble';
-export type BLEConnectionState = 'disconnected' | 'scanning' | 'connecting' | 'connected';
+export type BLEConnectionState = 'disconnected' | 'scanning' | 'connecting' | 'connected' | 'uncertain';
 export type BLEDataState = 'idle' | 'waiting' | 'live' | 'stale';
 export interface BLEDeviceInfo {
     deviceId: string;
     name: string | null;
     rssi?: number;
     nodeId?: number;
+    routingId?: string;
 }
 export interface DemoFirmwareIdentityExpectation {
     version: string;
     revision: number;
     commit: string;
+    productSerial?: string;
+    deviceId?: string;
+    nodeId?: number;
 }
 export type SensorFieldReceivedAt = Partial<Record<StandardSensorField, number>>;
-export type TimelineSampleListener = (sample: SensorData) => void;
+export type TimelineSampleListener = (sample: SensorData, deviceId?: string) => void;
 export interface SensorDisplayUpdate {
     latestSample: SensorData;
+    telemetryReceivedAt?: Readonly<Partial<Record<'temperature' | 'soundSpeed' | 'headingSpeed', number>>>;
     standardFieldReceivedAt: SensorFieldReceivedAt;
     lastStandardReceivedAt: number | null;
 }
 export type DisplaySampleListener = (update: SensorDisplayUpdate) => void;
 export interface UseBLEReturn {
+    linkStatus?: import('./linkHealth').LinkStatus;
+    recoveryNotice?: string;
+    recoveryPending?: boolean;
+    recoveryAttempt?: number;
+    cancelRecovery?: () => void;
+    shippingReportState: ShippingReportViewState;
+    loadShippingReport: () => Promise<void>;
     connectionState: BLEConnectionState;
+    connectionSession: number;
     connectedDevice: BLEDeviceInfo | null;
     availableDevices: BLEDeviceInfo[];
     identifyingDeviceId: string | null;
@@ -79,6 +93,8 @@ export interface UseBLEReturn {
     isSupported: boolean;
     platformInfo: BLEPlatformInfo | null;
     scanAndConnect: () => Promise<void>;
+    connectToRoutingId: (routingId: string, switchConfirmed?: boolean) => Promise<void>;
+    cancelNfcRouting: () => Promise<void>;
     cancelScan: () => Promise<void>;
     connectToDevice: (device: BLEDeviceInfo) => Promise<void>;
     verifyInstalledDemo: (expected: DemoFirmwareIdentityExpectation) => Promise<void>;
@@ -115,5 +131,6 @@ export interface UseBLEReturn {
 }
 export interface UseBLEOptions {
     diagnosticsActive?: boolean;
+    diagnosticPage?: string;
     backgroundSensorDisplayActive?: boolean;
 }

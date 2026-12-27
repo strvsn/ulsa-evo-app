@@ -1,4 +1,6 @@
 import { CatalogError } from './catalog';
+import { handleAndroidRelease } from './androidRelease';
+import { handleAppStoreRelease } from './appStoreRelease';
 import type { RuntimeEnv } from './environment';
 import { ApiError, assertAllowedOrigin, errorResponse, jsonResponse } from './http';
 import { handleReleaseIdentity } from './releaseIdentity';
@@ -13,6 +15,8 @@ import {
 type ApiHandler = (request: Request, env: RuntimeEnv) => Promise<Response>;
 
 const routes: Readonly<Record<string, ApiHandler>> = Object.freeze({
+  '/api/android/release': handleAndroidRelease,
+  '/api/app-store/release': handleAppStoreRelease,
   '/api/release-identity': handleReleaseIdentity,
   '/api/firmware/releases': handleEsp32Releases,
   '/api/firmware/download': handleEsp32Download,

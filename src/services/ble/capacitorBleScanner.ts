@@ -2,6 +2,8 @@ import { BleClient } from '@capacitor-community/bluetooth-le';
 
 export const CAPACITOR_BLE_SCAN_DURATION_MS = 5000;
 export const CAPACITOR_BLE_SCAN_START_TIMEOUT_MS = 3000;
+/** After an NFC serial match, listen briefly for another device advertising the same serial. */
+export const CAPACITOR_NFC_DUPLICATE_CHECK_MS = 1000;
 
 const SCAN_CANCELLED = Symbol('scan-cancelled');
 
@@ -67,7 +69,8 @@ export class CapacitorBleScanner {
 
   async scan(
     services: string[],
-    onResult: (result: CapacitorScanResult) => void
+    onResult: (result: CapacitorScanResult) => boolean | void,
+    settleAfterMatchMs?: number,
   ): Promise<void> {
     const previousSession = this.cancelActiveSession();
     let resolveCancellation: ((value: typeof SCAN_CANCELLED) => void) | null = null;
@@ -85,6 +88,14 @@ export class CapacitorBleScanner {
     // Own cancellation before awaiting cleanup, including cached-card selection.
     this.activeSession = session;
     let nativeScanRequested = false;
+    let matched = false;
+    let dwellTimer: ReturnType<typeof setTimeout> | null = null;
+    let finishDwell!: () => void;
+    const dwell = new Promise<void>((resolve) => { finishDwell = resolve; });
+    const scheduleDwell = (durationMs: number) => {
+      if (dwellTimer !== null) clearTimeout(dwellTimer);
+      dwellTimer = setTimeout(finishDwell, durationMs);
+    };
 
     try {
       const reclaimCompletion = this.stopNativeScan();
@@ -98,7 +109,12 @@ export class CapacitorBleScanner {
           BleClient.requestLEScan(
             { services },
             (result) => {
-              if (this.activeSession?.id === session.id) onResult(result);
+              if (this.activeSession?.id !== session.id) return;
+              const isMatch = onResult(result) === true;
+              if (settleAfterMatchMs !== undefined && isMatch && !matched) {
+                matched = true;
+                scheduleDwell(settleAfterMatchMs);
+              }
             }
           ),
           CAPACITOR_BLE_SCAN_START_TIMEOUT_MS,
@@ -108,19 +124,10 @@ export class CapacitorBleScanner {
       ]);
 
       if (scanStartResult === SCAN_CANCELLED) return;
-
-      let durationTimer: ReturnType<typeof setTimeout> | null = null;
-      try {
-        await Promise.race([
-          new Promise<void>((resolve) => {
-            durationTimer = setTimeout(resolve, CAPACITOR_BLE_SCAN_DURATION_MS);
-          }),
-          session.cancellation,
-        ]);
-      } finally {
-        if (durationTimer !== null) clearTimeout(durationTimer);
-      }
+      if (!matched) scheduleDwell(CAPACITOR_BLE_SCAN_DURATION_MS);
+      await Promise.race([dwell, session.cancellation]);
     } finally {
+      if (dwellTimer !== null) clearTimeout(dwellTimer);
       if (this.activeSession?.id === session.id) {
         this.activeSession = null;
         session.cancel();

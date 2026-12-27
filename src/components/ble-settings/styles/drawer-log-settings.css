@@ -15,6 +15,24 @@
   border-radius: 12px;
 }
 
+/* Pair the text with its indicator in both Ionic modes, including Hz/seconds. */
+.ble-settings-drawer :is(.log-interval-target-segment, .card-log-settings-controls) ion-segment-button {
+  --color: var(--drawer-text);
+  --color-checked: var(--drawer-on-accent);
+  --indicator-color: var(--drawer-accent);
+  --indicator-box-shadow: none;
+  --control-accent-text: var(--drawer-on-accent);
+  --control-accent-surface: transparent;
+  --control-accent-border: transparent;
+  --control-accent-shadow: none;
+}
+
+.ble-settings-drawer :is(.log-interval-target-segment, .card-log-settings-controls) ion-segment-button.md {
+  --background-checked: var(--drawer-accent);
+  --control-accent-surface: var(--drawer-accent);
+  --indicator-height: 0;
+}
+
 .ble-settings-drawer .log-interval-target-segment ion-segment-button.md {
   min-width: 0;
 }
@@ -88,17 +106,6 @@
   gap: 12px;
 }
 
-.ble-settings-drawer .browser-log-supplemental-note {
-  margin: 0;
-  padding: 10px 12px;
-  border-inline-start: 3px solid var(--drawer-accent);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--drawer-accent) 8%, var(--drawer-surface-raised));
-  color: var(--drawer-copy);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
 .ble-settings-drawer .browser-log-capacity {
   display: grid;
   gap: 8px;
@@ -145,18 +152,12 @@
 
 .ble-settings-drawer .browser-log-policy-copy,
 .ble-settings-drawer .browser-log-status,
-.ble-settings-drawer .browser-log-alert,
 .ble-settings-drawer .browser-log-empty,
 .ble-settings-drawer .browser-log-prepared p {
   margin: 0;
   color: var(--drawer-secondary);
   font-size: 12px;
   line-height: 1.55;
-}
-
-.ble-settings-drawer .browser-log-alert {
-  color: var(--ion-color-danger, #eb445a);
-  font-weight: 700;
 }
 
 .ble-settings-drawer .browser-log-status {
@@ -316,4 +317,203 @@
   .ble-settings-drawer .browser-log-session-actions {
     min-width: 0;
   }
+}
+
+.ble-settings-drawer .browser-log-session-table-wrap {
+  container-type: inline-size;
+}
+.ble-settings-drawer .browser-log-session-table {
+  min-width: 0;
+}
+.ble-settings-drawer .browser-log-session-table .log-review-open {
+  color: var(--drawer-accent);
+}
+@container (max-width: 760px) {
+  .ble-settings-drawer .browser-log-session-table,
+  .ble-settings-drawer .browser-log-session-table tbody {
+    display: block;
+  }
+  .ble-settings-drawer .browser-log-session-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .ble-settings-drawer .browser-log-session-table tbody tr {
+    display: grid;
+    grid-template-columns: 30px minmax(0,1fr);
+    gap: 4px;
+    padding: 10px;
+  }
+  .ble-settings-drawer .browser-log-session-table tbody tr + tr {
+    border-top: 1px solid var(--drawer-border);
+  }
+  .ble-settings-drawer .browser-log-session-table tbody tr td {
+    grid-column: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 0;
+    border: 0;
+    font-size: 12px;
+  }
+  .ble-settings-drawer .browser-log-session-table tbody tr td:first-child {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    width: auto;
+  }
+  .ble-settings-drawer .browser-log-session-table tbody tr td:nth-child(4)::before {
+    content: '自動削除 ';
+  }
+  .ble-settings-drawer .browser-log-session-table tbody tr td:last-child {
+    grid-column: 1 / -1;
+  }
+  .ble-settings-drawer .browser-log-session-table .browser-log-session-actions {
+    margin-top: 6px;
+    display: grid;
+    min-width: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(128px,100%),1fr));
+  }
+}
+.ble-settings-drawer .saved-log-review {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 12px;
+  scroll-margin-block-start: 16px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--drawer-text);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  padding-block: 12px;
+  border-block: 1px solid var(--drawer-border);
+}
+.saved-log-review :where(p, small) { margin: 0; line-height: 1.55; }
+.saved-log-review small { color: var(--drawer-secondary); font-size: 12px; }
+.saved-log-review :is(label,form,details[open]) {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 8px;
+}
+.saved-log-review :is(form,details) {
+  padding-block: 10px;
+  border-top: 1px solid var(--drawer-border);
+}
+.saved-log-review summary { cursor: pointer; font-weight: 650; padding-block: 12px; }
+.saved-log-review input:not([type="checkbox"]), .saved-log-review textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 16px;
+  color: inherit;
+  background: var(--drawer-surface);
+  border: 1px solid var(--drawer-border);
+  border-radius: 10px;
+  padding: 10px;
+}
+.saved-log-review .log-review-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.saved-log-review .log-review-header strong { margin-right: auto; font-size: 15px; }
+.ble-settings-drawer .saved-log-review .control-button {
+  min-height: 44px;
+  min-width: 0;
+  width: auto;
+  padding-inline: 10px;
+  white-space: normal;
+  height: auto;
+  line-height: 1.35;
+}
+.ble-settings-drawer .saved-log-review .control-button[data-control-size="I44"] { min-width: 44px; }
+.saved-log-review .log-review-stats, .saved-log-review .log-review-scales {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.saved-log-review .log-review-stats > div {
+  flex: 1 1 110px;
+  border-radius: 12px;
+  padding: 10px;
+  color: var(--drawer-secondary);
+  background: var(--drawer-surface-raised);
+}
+.saved-log-review .log-review-stats strong {
+  display: block;
+  font-size: 17px;
+  margin-top: 4px;
+  color: var(--drawer-text);
+}
+.ble-settings-drawer .saved-log-review .log-review-scales .control-button {
+  flex: 1 1 44px;
+  padding: 4px;
+}
+.ble-settings-drawer .saved-log-review .control-button[aria-pressed="true"] {
+  color: var(--drawer-on-accent);
+  background: var(--drawer-accent);
+}
+.saved-log-review .log-speed-card:not(dialog), .saved-log-review dialog[open] {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 8px;
+  color: var(--drawer-text);
+}
+.saved-log-review .log-speed-plot {
+  position: relative;
+  min-width: 0;
+  height: clamp(216px,32vh,340px);
+  color: var(--drawer-secondary);
+}
+.log-speed-plot output {
+  position: absolute;
+  inset: 10px auto auto 10px;
+  white-space: pre-line;
+  border-radius: 8px;
+  padding: 8px;
+  background: #102632;
+  color: white;
+  pointer-events: none;
+}
+.saved-log-review dialog.log-speed-card[open] {
+  background: var(--drawer-surface);
+  border: 0;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  height: 100%;
+  height: 100dvh;
+  box-sizing: border-box;
+  margin: 0;
+  padding: max(12px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right))
+    max(12px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
+  grid-template-rows: auto minmax(165px,1fr) auto auto auto;
+  overflow-y: auto;
+}
+.saved-log-review dialog::backdrop { background: #102632; }
+.saved-log-review dialog .log-speed-plot { height: 100%; }
+
+.ble-settings-drawer .saved-log-review .log-review-header .control-button {
+  min-width: 44px;
+  padding-inline: 6px;
+}
+.saved-log-review .log-review-periods {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(44px, 1fr));
+}
+@media (max-width: 388px) {
+  .saved-log-review div.log-speed-card .log-review-periods {
+    grid-template-columns: repeat(2, minmax(44px, 1fr));
+  }
+  .saved-log-review .log-review-header strong { font-size: 13px; }
+}
+.saved-log-review .log-review-stats > div { flex-basis: 88px; padding: 8px; }
+.saved-log-review .log-review-stats strong { font-size: 15px; }
+.saved-log-review .log-review-peak { overflow-wrap: anywhere; }
+.saved-log-review label:has(input[type="checkbox"]) {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  min-height: 44px;
 }

@@ -13,7 +13,7 @@
   border: 1px solid #c7d4da;
   border-radius: 22px;
   background: #f8fafb;
-  box-shadow: 0 24px 72px rgb(3 19 28 / 42%);
+  box-shadow: var(--instrument-dialog-shadow);
 }
 
 .initial-firmware-setup-surface {
@@ -165,6 +165,8 @@
   display: grid;
   width: 146px;
   height: 172px;
+  /* Keep the intrinsic image height out of WebKit’s automatic grid track sizing. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   animation: initialProductReveal 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
   transform-origin: 50% 65%;
@@ -182,9 +184,10 @@
   position: relative;
   z-index: 1;
   display: block;
-  width: auto;
-  max-width: 100%;
+  width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
   filter: none;
   animation: initialProductFocus 620ms cubic-bezier(0.16, 1, 0.3, 1) both;

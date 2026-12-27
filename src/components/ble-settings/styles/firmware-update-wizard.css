@@ -16,7 +16,7 @@
   overflow: hidden;
   border: 1px solid #c7d4da;
   background: #f8fafb;
-  box-shadow: 0 24px 72px rgb(3 19 28 / 42%);
+  box-shadow: var(--instrument-dialog-shadow);
 }
 
 /* Ionic inserts a page host inside the modal. The app-wide .ion-page rule
@@ -300,7 +300,6 @@
 .firmware-update-entry .firmware-release-select { width: 100%; min-width: 0; height: 44px; min-height: 44px; --min-height: 42px; --padding-start: 11px; --padding-end: 11px; border: 1px solid #99adb8; border-radius: 10px; box-sizing: border-box; background: #fff; color: #142630; font: inherit; font-size: 14px; color-scheme: light; }
 .firmware-update-entry .firmware-update-entry-primary { width: 100%; height: 44px; min-height: 44px; padding: 8px 12px; border: 1px solid #006c8f; border-radius: 11px; box-sizing: border-box; background: #006c8f; color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
 .firmware-update-entry .firmware-update-entry-primary:disabled { background: #e5ecef; color: #4c626d; border-color: #b8c8d0; opacity: 1; cursor: not-allowed; }
-.firmware-update-entry .firmware-update-entry-message { padding: 10px; border: 1px solid #d59ba3; border-radius: 10px; background: #fff0f1; color: #8b2430; font-size: 14px; }
 
 .firmware-release-notes {
   margin-top: 4px;

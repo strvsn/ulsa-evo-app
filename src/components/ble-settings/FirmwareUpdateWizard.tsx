@@ -7,7 +7,7 @@ import type { OtaConnectionPhase } from './otaPanelHelpers';
 import type { Esp32OtaSession } from '../../services/ota/esp32OtaTransfer';
 import './styles/firmware-update-wizard.css';
 
-export type FirmwareWizardStage = 'download' | 'button' | 'connection' | 'manualWifi' | 'checking' | 'ready' | 'updating' | 'complete' | 'canceled' | 'error';
+export type FirmwareWizardStage = 'download' | 'button' | 'connection' | 'manualWifi' | 'checking' | 'ready' | 'updating' | 'verification' | 'complete' | 'canceled' | 'error';
 export type FirmwareWizardAction = { label: string; run: () => void; disabled?: boolean };
 
 const ESTIMATED_DURATION_MS = {
@@ -71,6 +71,7 @@ const COPY: Record<FirmwareWizardStage, { title: string; description: string; st
   checking: { title: '更新の準備をしています', description: '準備が終わるまでお待ちください。', step: 3, visual: 'transfer' },
   ready: { title: '更新の準備ができました', description: '「更新を開始」を押してください。更新中は本体の電源を切らないでください。', step: 3, visual: 'transfer' },
   updating: { title: '更新しています', description: '本体の電源を切らず、この画面を開いたままお待ちください。', step: 3, visual: 'transfer' },
+  verification: { title: '更新結果を確認', description: '', step: 3, visual: 'verification' },
   complete: { title: '更新が完了しました', description: '計測が再開しない場合は、アプリから本体へ再接続してください。', step: 3, visual: 'complete' },
   canceled: { title: '更新を中止しました', description: '必要な場合は、本体へ再接続してください。', step: 1, visual: 'intro' },
   error: { title: '更新を続けられません', description: '下のメッセージを確認してください。', step: 3, visual: 'connection' },
@@ -105,7 +106,7 @@ const FirmwareWifiCredentials = ({ session }: { session: Esp32OtaSession }) => {
 
 export const FirmwareUpdateWizard = ({
   isOpen, target, version, stage, busy, primaryAction, secondaryAction, onDismiss,
-  progress, progressLabel, error, description, manualSession, details, buttonReady = true,
+  progress, progressLabel, error, title, description, manualSession, details, buttonReady = true,
   connectionInstruction, connectionPhase, connectionRemainingSeconds, autoJoinAvailable = false,
 }: {
   isOpen: boolean;
@@ -119,6 +120,7 @@ export const FirmwareUpdateWizard = ({
   progress?: number | null;
   progressLabel?: string;
   error?: string | null;
+  title?: string;
   description?: string;
   connectionInstruction?: string;
   connectionPhase?: OtaConnectionPhase;
@@ -182,7 +184,7 @@ export const FirmwareUpdateWizard = ({
             <FirmwareUpdateProduct stage={copy.visual} showPendingCue={stage === 'button' && buttonReady}
               showButtonCue={stage !== 'button' || buttonReady} />
             {version && <p className="firmware-update-version">{version}</p>}
-            <h2>{copy.title}</h2>
+            <h2>{title ?? copy.title}</h2>
             <p className="firmware-update-description">{description ?? copy.description}</p>
             {error && <p className="firmware-update-error" role="alert" aria-live="assertive">
               <CircleAlert size={20} aria-hidden="true" /><span>{error}</span>

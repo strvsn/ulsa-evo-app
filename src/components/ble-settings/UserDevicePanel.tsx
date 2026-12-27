@@ -1,9 +1,10 @@
 import { Lightbulb, RadioTower, RotateCw } from 'lucide-react';
 import type { DevicePanelProps } from './DevicePanel';
 import { NativeControlButton } from '../controls';
-import { InfoGrid, SectionCard } from './primitives';
+import { AdvancedDetails, InfoGrid, SectionCard } from './primitives';
 import { LedBrightnessLevelSelector } from './LedBrightnessLevelSelector';
 import { getI2cBootFaultMessage } from './formatters';
+import { formatProductSerialForDisplay } from '../../services/nfc/routing';
 
 export const UserDevicePanel = (props: DevicePanelProps) => {
   const version = props.stm32FirmwareVersion;
@@ -13,12 +14,17 @@ export const UserDevicePanel = (props: DevicePanelProps) => {
   if (props.section === 'firmware') return (
     <SectionCard title="本体情報" icon={<RadioTower size={18} aria-hidden="true" />}>
       <InfoGrid rows={[
-        { label: '製造者', value: props.deviceInfo?.manufacturerName || '—' },
-        { label: 'モデル', value: props.deviceInfo?.modelNumber || 'ULSA EVO' },
+        { label: 'SN', value: formatProductSerialForDisplay(props.deviceInfo?.productSerial) ?? (props.webBluetooth ? 'Web版では取得できません' : '未取得') },
         { label: 'ESP32ファームウェア', value: props.deviceInfo?.firmwareRevision || '未取得' },
         { label: 'STM32ファームウェア', value: version?.readOk && version.firmwareVersion ? version.firmwareVersion : '未取得' },
       ]} />
-      <p className="ble-settings-note">ESP32はBLE接続やカード保存、STM32は風向・風速の計測を担当します。</p>
+      <AdvancedDetails title="製造者・モデルと各機能">
+        <InfoGrid rows={[
+          { label: '製造者', value: props.deviceInfo?.manufacturerName || '—' },
+          { label: 'モデル', value: props.deviceInfo?.modelNumber || 'ULSA EVO' },
+        ]} />
+        <p className="ble-settings-note">ESP32はBLE接続やカード保存、STM32は風向・風速の計測を担当します。</p>
+      </AdvancedDetails>
       {!props.isConnected && <p className="ble-settings-note">本体にBLE接続すると、バージョンを取得できます。</p>}
       {props.firmwareInfoError && <p className="ble-settings-message danger" role="alert">{props.firmwareInfoError}</p>}
       {bootFaultMessage && <div className="ble-settings-message danger" role="alert">{bootFaultMessage}</div>}

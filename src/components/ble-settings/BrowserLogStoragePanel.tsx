@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { LogReview } from './LogReview';
 import { IonAlert, IonIcon } from '@ionic/react';
-import { closeCircle, refreshCircle, save, shareSocial, trash } from 'ionicons/icons';
+import { analyticsOutline, closeCircle, refreshCircle, save, shareSocial, trash } from 'ionicons/icons';
 import type {
   BrowserLogExportScope,
   BrowserLogPreparedArchive,
@@ -9,7 +10,7 @@ import type {
 } from '../../services/browserLog';
 import { getControlOperationalState, NativeControlButton } from '../controls';
 import { isNativeMacLogSaveAvailable } from '../../services/nativeLogArchive';
-import { InfoGrid, SectionCard } from './primitives';
+import { AdvancedDetails, InfoGrid, SectionCard } from './primitives';
 
 type DeleteRequest =
   | { type: 'session'; session: BrowserLogSessionSummary }
@@ -30,7 +31,7 @@ type BrowserLogStoragePanelProps = {
   exportError: string | null;
   maintenanceOperation: 'refresh' | 'delete-all' | string | null;
   maintenanceError: string | null;
-  onPrepareExport: (scope?: string | string[]) => void;
+  onPrepareExport: (scope?: string | string[], includeInfo?: import('../../services/browserLog').BrowserLogExportPlan['includeInfo']) => void;
   onDeliverPreparedExport: () => void;
   onPrepareNextExport: () => void;
   onDiscardPreparedExport: () => void;
@@ -170,6 +171,10 @@ export const BrowserLogStoragePanel = ({
   const allSessionsSelected = status.sessions.length > 0 && status.sessions.every(
     (session) => selectedSessionSet.has(session.sessionId),
   );
+  const opener = useRef<HTMLButtonElement>(null);
+  const [reviewId, setReviewId] = useState<string | null>(null);
+  const unconfirmed = status.rowCount - (status.confirmedRows ?? status.rowCount);
+  const review = status.sessions.find(s => s.sessionId === reviewId);
   const selectionDisabled = status.active || operationBusy || preparedArchive !== null || nextExportBatch !== null;
   const toggleSessionSelection = (sessionId: string) => {
     if (selectionDisabled) return;
@@ -183,16 +188,27 @@ export const BrowserLogStoragePanel = ({
   };
 
   return (
-    <SectionCard title="アプリ内ログ" icon={save}>
+    <SectionCard title="アプリ内ログ" icon={save} actions={(
+      <NativeControlButton
+        className="ble-settings-action-button outline"
+        controlSize="C36"
+        data-testid="browser-log-refresh"
+        onClick={onRefresh}
+        operationalState={getControlOperationalState({
+          busy: maintenanceOperation === 'refresh',
+          disabled: status.active || operationBusy || preparedArchive !== null || nextExportBatch !== null,
+          disabledReason: status.active
+            ? '記録停止後に更新できます'
+            : preparedArchive || nextExportBatch ? '分割ZIPをすべて保存または破棄してから更新できます' : '別のログ操作中です',
+        })}
+      >
+        <IonIcon icon={refreshCircle} />
+        更新
+      </NativeControlButton>
+    )}>
       <div className="browser-log-storage-panel">
-        <p className="browser-log-supplemental-note">
-          記録したログはアプリ内部に保存されます。通常のファイルとして使うにはZIPを書き出してください。
-          {nativeMacSave
-            ? 'Macでは保存ダイアログで保存先を選びます。「保存完了」と表示された後、表示された保存先でZIPを確認できます。'
-            : 'ブラウザーのダウンロード要求や共有画面への引き渡しは、保存先での保存完了とは異なります。'}
-        </p>
-        <p className="browser-log-supplemental-note" role="note">
-          アプリ内ログは補助記録です。バックグラウンド、画面ロック、BLE切断、OSによるアプリ終了では欠測する場合があります。長時間または確実な記録にはカード内保存を使用してください。
+        <p className="ble-settings-message warning" role="note">
+          長時間の記録にはカード内保存を推奨します。画面ロックやアプリ終了、通信切断でアプリの記録が途切れる場合があります。
         </p>
         <div className="browser-log-capacity" aria-label="アプリ内ログ保存容量">
           <div className="browser-log-capacity-heading">
@@ -214,35 +230,42 @@ export const BrowserLogStoragePanel = ({
           </div>
           <div className="browser-log-capacity-values">
             <span>使用済み <strong>{formatBytes(status.storedBytes)}</strong></span>
-            <span>空き <strong>{formatBytes(status.storageRemainingBytes)}</strong></span>
+            <span>{status.originRemainingBytes === null ? 'アプリ枠の残り' : '書込み可能 約'} <strong>{formatBytes(status.originRemainingBytes === null ? status.storageRemainingBytes : status.effectiveWritableBytes)}</strong></span>
           </div>
         </div>
         <InfoGrid
           rows={[
-            { label: 'アプリ内保存', value: status.active ? '記録中' : '停止中' },
+            { label: 'アプリ内保存', value: status.error ? '保存エラー' : status.waitingForWind ? '受信待ち' : status.active ? '記録中' : '停止中' },
             { label: '保存済みログ', value: `${status.storedSessionCount}件` },
+            ...(nextExpirationAt === null ? [] : [{ label: '次回自動削除予定', value: formatDateTime(nextExpirationAt) }]),
+          ]}
+        />
+        {status.remainingMinutes !== undefined && <p>同じ記録間隔で残り約 {status.remainingMinutes} 分</p>}
+        <AdvancedDetails title={`保存の詳細（最長${status.retentionDays}日で自動削除）`}>
+          <InfoGrid rows={[
             { label: 'CSVファイル', value: `${status.storedSegmentCount}件` },
-            { label: '保存行数', value: status.storedRowCount },
+            { label: '保存行数', value: status.storedRowCount - unconfirmed },
             { label: 'ログ使用量', value: `${formatBytes(status.storedBytes)} / ${formatBytes(status.maxStoredBytes)}` },
             { label: 'ログ残量', value: formatBytes(status.storageRemainingBytes) },
             { label: '端末割当残量（推定）', value: status.originRemainingBytes === null ? '取得不可' : formatBytes(status.originRemainingBytes) },
             { label: '実効書込み可能量', value: formatBytes(status.effectiveWritableBytes) },
-            { label: '次回自動削除予定', value: formatDateTime(nextExpirationAt, '予定なし') },
+            ...(nextExpirationAt === null ? [{ label: '次回自動削除予定', value: '予定なし' }] : []),
             { label: '最終サンプル', value: formatDateTime(status.lastSampleAt, '未記録') },
           ]}
-        />
-        <p className="browser-log-policy-copy">
-          最長{status.retentionDays}日・合計{formatBytes(status.maxStoredBytes)}までです。期限を超えた保存済みログだけを自動削除し、期限内ログは自動削除しません。保存上限、または端末割当残量の安全余裕{formatBytes(status.minFreeBytes)}に達すると記録を安全停止します。ダウンロード後もログは自動削除されません。
-        </p>
+          />
+          <p className="browser-log-policy-copy">
+            最長{status.retentionDays}日・合計{formatBytes(status.maxStoredBytes)}までです。期限を超えた保存済みログだけを自動削除し、期限内ログは自動削除しません。保存上限、または端末割当残量の安全余裕{formatBytes(status.minFreeBytes)}に達すると記録を安全停止します。ダウンロード後もログは自動削除されません。
+          </p>
 
+        </AdvancedDetails>
         {status.storageLimitReached && (
-          <p className="browser-log-alert" role="alert">
+          <p className="ble-settings-message danger" role="alert">
             保存可能量が不足しています。必要なログをダウンロードし、不要なセッションを削除して状態を更新してから記録を再試行してください。
           </p>
         )}
-        {status.error && <p className="browser-log-alert" role="alert">{status.error}</p>}
-        {exportError && <p className="browser-log-alert" role="alert">{exportError}</p>}
-        {maintenanceError && <p className="browser-log-alert" role="alert">{maintenanceError}</p>}
+        {status.error && <p className="ble-settings-message danger" role="alert">{status.error}</p>}
+        {exportError && <p className="ble-settings-message danger" role="alert">{exportError}</p>}
+        {maintenanceError && <p className="ble-settings-message danger" role="alert">{maintenanceError}</p>}
         {status.maintenanceNotice && (
           <p className="browser-log-status" role="status" aria-live="polite">{status.maintenanceNotice}</p>
         )}
@@ -250,41 +273,23 @@ export const BrowserLogStoragePanel = ({
           <p className="browser-log-status" role="status" aria-live="polite">{exportNotice}</p>
         )}
 
-        <div className="ble-settings-inline-actions browser-log-primary-actions">
-          <NativeControlButton
-            className="ble-settings-action-button outline"
-            controlSize="M44"
-            data-testid="browser-log-refresh"
-            onClick={onRefresh}
-            operationalState={getControlOperationalState({
-              busy: maintenanceOperation === 'refresh',
-              disabled: status.active || operationBusy || preparedArchive !== null || nextExportBatch !== null,
-              disabledReason: status.active
-                ? '記録停止後に更新できます'
-                : preparedArchive || nextExportBatch ? '分割ZIPをすべて保存または破棄してから更新できます' : '別のログ操作中です',
-            })}
-          >
-            <IonIcon icon={refreshCircle} />
-            状態を更新
-          </NativeControlButton>
-        </div>
-
         {preparedArchive && (
           <div className="browser-log-prepared" data-testid="browser-log-prepared">
+            {typeof preparedArchive.plan?.includeInfo === 'object' && <p>記録名・メモを含みます。</p>}
             <p>
               {preparedArchive.file.name}（元データ {formatBytes(preparedArchive.rawBytes)}
               {preparedArchive.batchCount > 1 ? ` / 分割 ${preparedArchive.batchIndex + 1}/${preparedArchive.batchCount}` : ''}）
             </p>
             <div className="ble-settings-inline-actions">
               <NativeControlButton
-                className="ble-settings-action-button primary"
+                controlVariant="primary" className="ble-settings-action-button primary"
                 controlSize="M44"
                 data-testid="browser-log-deliver"
                 onClick={onDeliverPreparedExport}
                 operationalState={getControlOperationalState({ busy: exportBusy })}
               >
                 <IonIcon icon={shareSocial} />
-                {nativeMacSave ? 'MacにZIPを保存' : '共有/保存'}
+                {nativeMacSave ? 'MacにZIPを保存' : '共有・保存'}
               </NativeControlButton>
               <NativeControlButton
                 className="ble-settings-action-button outline"
@@ -303,14 +308,14 @@ export const BrowserLogStoragePanel = ({
         {nextExportBatch && !preparedArchive && (
           <div className="ble-settings-inline-actions">
             <NativeControlButton
-              className="ble-settings-action-button primary"
+              controlVariant="primary" className="ble-settings-action-button primary"
               controlSize="M44"
               data-testid="browser-log-prepare-next"
               onClick={startNextAutoDownload}
               operationalState={getControlOperationalState({ busy: exportBusy })}
             >
               <IonIcon icon={save} />
-              次のZIPをダウンロード（{nextExportBatch.batchIndex + 1}/{nextExportBatch.batchCount}）
+              次のZIPを書き出す（{nextExportBatch.batchIndex + 1}/{nextExportBatch.batchCount}）
             </NativeControlButton>
             <NativeControlButton
               className="ble-settings-action-button outline"
@@ -324,10 +329,17 @@ export const BrowserLogStoragePanel = ({
           </div>
         )}
 
-        <div className="browser-log-session-list" aria-label="保存済みアプリ内ログ">
-          {status.sessions.length === 0 ? (
-            <p className="browser-log-empty">保存済みアプリ内ログはありません。</p>
-          ) : <>
+        {status.sessions.length > 0 && <AdvancedDetails title="保存済みログの書き出し・削除"
+          onClose={() => setReviewId(null)}>
+          <p className="ble-settings-note">
+            ログはアプリ内に保存されます。ファイルとして使うにはZIPを書き出してください。
+            {nativeMacSave
+              ? 'Macでは保存ダイアログで保存先を選びます。「保存完了」と表示された後、表示された保存先でZIPを確認できます。'
+              : '共有やダウンロードの後は、保存先にZIPがあるか確認してください。'}
+          </p>
+          {review && !selectionDisabled && <LogReview key={review.sessionId} session={review}
+            close={() => { setReviewId(null); opener.current?.focus(); }} prepare={info => { setReviewId(null); onPrepareExport(review.sessionId, info); }} />}
+          <div className="browser-log-session-list" aria-label="保存済みアプリ内ログ">
             <div className="browser-log-session-toolbar">
               <label className="browser-log-select-all">
                 <input
@@ -340,7 +352,7 @@ export const BrowserLogStoragePanel = ({
                 すべて選択
               </label>
               <NativeControlButton
-                className="ble-settings-action-button primary"
+                controlVariant="primary" className="ble-settings-action-button primary"
                 controlSize="C36"
                 data-testid="browser-log-download-selected"
                 onClick={() => startAutoDownload(selectedSessionIds)}
@@ -352,7 +364,7 @@ export const BrowserLogStoragePanel = ({
                 })}
               >
                 <IonIcon icon={save} />
-                選択したログをダウンロード
+                選択したログをZIPで書き出す
               </NativeControlButton>
             </div>
             <div className="browser-log-session-table-wrap">
@@ -379,10 +391,21 @@ export const BrowserLogStoragePanel = ({
                         />
                       </td>
                       <td><time dateTime={new Date(session.startedAt).toISOString()}>{formatDateTime(session.startedAt)}</time></td>
-                      <td>{session.segmentCount} CSV / {session.rowCount}行 / {formatBytes(session.sizeBytes)}</td>
+                      <td>{session.segmentCount} CSV / {session.sessionId === status.sessionId ? session.rowCount - unconfirmed : session.rowCount}行 / {formatBytes(session.sizeBytes)}
+                        {!session.completed && !status.active && <span> 終了状況不明</span>}</td>
                       <td>{formatDateTime(session.expiresAt)}</td>
                       <td>
                         <div className="browser-log-session-actions">
+                          {session.completed && <NativeControlButton
+                            className="ble-settings-action-button outline log-review-open"
+                            controlSize="C36" aria-expanded={reviewId === session.sessionId && !selectionDisabled}
+                            disabled={selectionDisabled}
+                            onClick={event => {
+                              opener.current = event.currentTarget;
+                              setReviewId(reviewId === session.sessionId ? null : session.sessionId);
+                            }}>
+                            <IonIcon icon={analyticsOutline} />グラフで確認
+                          </NativeControlButton>}
                           <NativeControlButton
                             className="ble-settings-action-button outline"
                             controlSize="C36"
@@ -395,7 +418,7 @@ export const BrowserLogStoragePanel = ({
                             })}
                           >
                             <IonIcon icon={save} />
-                            {nativeMacSave ? 'ZIPを保存' : 'ダウンロード'}
+                            {nativeMacSave ? 'ZIPを保存' : 'ZIPを書き出す'}
                           </NativeControlButton>
                           <NativeControlButton
                             className="ble-settings-action-button outline"
@@ -424,30 +447,30 @@ export const BrowserLogStoragePanel = ({
                 </tbody>
               </table>
             </div>
-          </>}
-        </div>
+          </div>
 
-        <NativeControlButton
-          className="ble-settings-action-button outline browser-log-delete-all"
-          controlSize="M44"
-          controlVariant="destructive"
-          tone="danger"
-          data-testid="browser-log-delete-all"
-          onClick={(event) => requestDelete({ type: 'all' }, event.currentTarget)}
-          operationalState={getControlOperationalState({
-            busy: maintenanceOperation === 'delete-all',
-            disabled: destructiveDisabled || status.storedSessionCount === 0,
-            disabledReason: status.active
-              ? '記録停止後に削除できます'
-              : preparedArchive || nextExportBatch
-                ? 'ZIPを保存または破棄してから削除できます'
-                : status.storedSessionCount === 0 ? '削除するログがありません' : '別のログ操作中です',
-          })}
-        >
-          <IonIcon icon={trash} />
-          保存済みアプリ内ログをすべて削除
-        </NativeControlButton>
+          <NativeControlButton
+            className="ble-settings-action-button outline browser-log-delete-all"
+            controlSize="M44"
+            controlVariant="destructive"
+            tone="danger"
+            data-testid="browser-log-delete-all"
+            onClick={(event) => requestDelete({ type: 'all' }, event.currentTarget)}
+            operationalState={getControlOperationalState({
+              busy: maintenanceOperation === 'delete-all',
+              disabled: destructiveDisabled || status.storedSessionCount === 0,
+              disabledReason: status.active
+                ? '記録停止後に削除できます'
+                : preparedArchive || nextExportBatch
+                  ? 'ZIPを保存または破棄してから削除できます'
+                  : status.storedSessionCount === 0 ? '削除するログがありません' : '別のログ操作中です',
+            })}
+          >
+            <IonIcon icon={trash} />
+            保存済みアプリ内ログをすべて削除
+          </NativeControlButton>
 
+        </AdvancedDetails>}
         <IonAlert
           isOpen={deleteRequest !== null}
           header={deleteRequest?.type === 'all'

@@ -1,5 +1,7 @@
+import { Numeric } from '../controls/FlipInput';
 import { IonIcon, IonInput, IonList, IonSelect, IonSelectOption, } from '@ionic/react';
 import { refreshCircle, save, settings } from 'ionicons/icons';
+import { I2C_CONFIG_FLAG_DIRTY } from '../../services/ble';
 import type { I2cConfigStatus, I2cConfigWriteRequest } from '../../types/ble';
 import { getI2cResultLabel, getI2cBootFaultMessage, parseI2cAddressInput, } from './formatters';
 import { InfoGrid, SectionCard, StatusItem, StatusSummary } from './primitives';
@@ -27,6 +29,7 @@ const submitNumberConfig = (onWrite: (request: I2cConfigWriteRequest) => void, o
     onWrite({ op, value });
 };
 export const I2cPanel = ({ status, busy, writable, draftNodeId, draftAvgCycle, draftWindMode, draftI2cAddress, onDraftNodeIdChange, onDraftAvgCycleChange, onDraftWindModeChange, onDraftI2cAddressChange, onSetAndSave, onWrite, onRestoreDefaultsClick, }: I2cPanelProps) => {
+    const nodeId = /^\d+$/.test(draftNodeId) && Number(draftNodeId) <= 255 ? Number(draftNodeId) : null;
     const bootFaultMessage = status ? getI2cBootFaultMessage(status.remoteRegisterVersion, status.remoteLastError) : null;
     const supportMessage = bootFaultMessage ?? (!status ? '本体に接続して、設定を読み込んでください。'
         : !status.detected ? '本体の計測部と通信できません。電源を入れ直してから再接続してください。'
@@ -37,7 +40,8 @@ export const I2cPanel = ({ status, busy, writable, draftNodeId, draftAvgCycle, d
         disabledReason: 'BLE未接続またはI2C設定の書き込みに未対応です',
     });
     return (<SectionCard title={'計測設定'} icon={settings}>
-      {supportMessage && (<p className="i2c-config-support-message" role={bootFaultMessage ? 'alert' : undefined}>{supportMessage}</p>)}
+      {supportMessage && (<p className={bootFaultMessage || (status && !status.detected) ? 'ble-settings-message danger'
+                : status && !status.configWriteSupported ? 'ble-settings-message warning' : 'i2c-config-support-message'} role={bootFaultMessage ? 'alert' : undefined}>{supportMessage}</p>)}
       {status ? (<>
           <StatusSummary>
             <StatusItem tone={bootFaultMessage || !status.detected ? 'critical' : 'neutral'}>
@@ -47,7 +51,7 @@ export const I2cPanel = ({ status, busy, writable, draftNodeId, draftAvgCycle, d
               {!bootFaultMessage && status.configWriteSupported ? '設定可' : '設定不可'}
             </StatusItem>
             {status.rebootRequired && <StatusItem tone="attention">再起動待ち</StatusItem>}
-            {status.configFlags !== 0 && <StatusItem tone="attention">未保存</StatusItem>}
+            {(status.configFlags & I2C_CONFIG_FLAG_DIRTY) !== 0 && <StatusItem tone="attention">未保存</StatusItem>}
           </StatusSummary>
           <InfoGrid rows={[
                 { label: '状態', value: getI2cResultLabel(status) }
@@ -56,20 +60,24 @@ export const I2cPanel = ({ status, busy, writable, draftNodeId, draftAvgCycle, d
           <IonList lines="full" className="i2c-config-list">
             <div className="i2c-config-row">
               <label className="i2c-config-control">
-                <span>Node ID</span>
-                <IonInput aria-label="Node ID" data-testid="i2c-node-id-input" type="number" min={0} max={255} value={draftNodeId} onIonInput={(event) => onDraftNodeIdChange(String(event.detail.value ?? ''))}/>
+                <span>本体の識別番号（Node ID）</span>
+                <Numeric label="本体の識別番号（Node ID）" value={draftNodeId} change={onDraftNodeIdChange} min={0} max={255} step={1}>
+                  <IonInput aria-label="本体の識別番号（Node ID）" data-testid="i2c-node-id-input" type="text" inputmode="numeric" aria-invalid={nodeId === null} aria-describedby="node-id-help" value={draftNodeId} onIonInput={(event) => onDraftNodeIdChange(String(event.detail.value ?? ''))}/>
+                </Numeric>
               </label>
-              <IonicControlButton controlSize="M44" fill="solid" className="i2c-config-apply device-setting-save" operationalState={writeOperationalState} data-testid="i2c-node-id-set" onClick={() => submitNumberConfig(onSetAndSave, 'setNodeId', Number.parseInt(draftNodeId, 10))}>
+              <IonicControlButton controlSize="M44" fill="solid" className="i2c-config-apply device-setting-save" operationalState={writeOperationalState} data-testid="i2c-node-id-set" disabled={nodeId === null} onClick={() => submitNumberConfig(onSetAndSave, 'setNodeId', nodeId)}>
                 <IonIcon icon={save} slot="start"/>
                 保存
               </IonicControlButton>
             </div>
-            <p className="i2c-node-id-help">センサーを見分けるため、0〜255の任意の番号を設定できます。</p>
+            <p id="node-id-help" className="i2c-node-id-help" aria-live="polite">
+              {nodeId === null ? '0〜255の整数を入力してください。' : '0〜255の番号で本体を区別します。保存するとすぐ反映されます。'}
+            </p>
             <div className="i2c-config-row">
               <label className="i2c-config-control">
                 <span>平均回数</span>
                 <IonSelect aria-label="平均回数" interface="popover" value={draftAvgCycle} onIonChange={(event) => onDraftAvgCycleChange(Number(event.detail.value))}>
-                  {[1, 4, 8, 16, 32, 64].map((value) => (<IonSelectOption key={value} value={value}>{value}</IonSelectOption>))}
+                  {[1, 4, 8, 16, 32, 64].map((value) => (<IonSelectOption key={value} value={value}>{value === 1 ? '1（平均化なし）' : value}</IonSelectOption>))}
                 </IonSelect>
               </label>
               <IonicControlButton controlSize="M44" fill="solid" className="i2c-config-apply device-setting-save" operationalState={writeOperationalState} onClick={() => submitNumberConfig(onSetAndSave, 'setAvgCycle', draftAvgCycle)}>
@@ -77,13 +85,13 @@ export const I2cPanel = ({ status, busy, writable, draftNodeId, draftAvgCycle, d
                 保存
               </IonicControlButton>
             </div>
-            <p className="i2c-node-id-help">風速計測に使用する移動平均フィルターの回数です。大きいほど表示が安定し、変化への追従はゆっくりになります。</p>
+            <p className="i2c-node-id-help">回数を増やすと風速の表示は安定しますが、変化の反映が遅くなります。</p>
             <div className="i2c-config-row">
               <label className="i2c-config-control">
-                <span>風向取付</span>
-                <IonSelect aria-label="風向取付" interface="popover" value={draftWindMode} onIonChange={(event) => onDraftWindModeChange(Number(event.detail.value))}>
-                  <IonSelectOption value={0}>Normal</IonSelectOption>
-                  <IonSelectOption value={1}>Inverted</IonSelectOption>
+                <span>取付方向</span>
+                <IonSelect aria-label="取付方向" interface="popover" value={draftWindMode} onIonChange={(event) => onDraftWindModeChange(Number(event.detail.value))}>
+                  <IonSelectOption value={0}>通常</IonSelectOption>
+                  <IonSelectOption value={1}>上下反転</IonSelectOption>
                 </IonSelect>
               </label>
               <IonicControlButton controlSize="M44" fill="solid" className="i2c-config-apply device-setting-save" operationalState={writeOperationalState} onClick={() => submitNumberConfig(onSetAndSave, 'setWindDirInstallMode', draftWindMode)}>
@@ -91,7 +99,7 @@ export const I2cPanel = ({ status, busy, writable, draftNodeId, draftAvgCycle, d
                 保存
               </IonicControlButton>
             </div>
-            <p className="i2c-node-id-help">通常設置はNormal、天面を反転して設置する場合はInvertedを選びます。反転設置時の風向回転方向を補正します。</p>
+            <p className="i2c-node-id-help">天面を下にして設置する場合は「上下反転」で風向を補正します。変更は本体の再起動後に反映されます。</p>
             {SHOW_I2C_ADDRESS_EDITOR && (<div className="i2c-config-row">
                 <label className="i2c-config-control">
                   <span>I2C Address</span>
@@ -103,9 +111,7 @@ export const I2cPanel = ({ status, busy, writable, draftNodeId, draftAvgCycle, d
                 </IonicControlButton>
               </div>)}
           </IonList>
-          <p className="i2c-config-note">
-            「保存」で変更内容を本体へ保存します。Node IDは保存後にSTM32の実行値へ反映されます。風向取付の変更はデバイス再起動後に有効になります。操作後の状態は自動で更新されます。
-          </p>
+
         </>) : (<p>I2C設定値は未取得です。</p>)}
       <div className="i2c-config-actions">
         <IonicControlButton fill="outline" controlSize="M44" controlVariant="destructive" tone="danger" operationalState={writeOperationalState} onClick={onRestoreDefaultsClick}>

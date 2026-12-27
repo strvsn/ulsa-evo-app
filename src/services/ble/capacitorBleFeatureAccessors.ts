@@ -3,12 +3,13 @@ import type { BLECapabilitiesStatus, DeviceHealthStatus, DeviceInfo, DeviceModeS
 import { CHARACTERISTIC_UUIDS, SERVICE_UUIDS } from './bleConstants';
 import { parseBLECapabilitiesStatus, parseDeviceHealthStatus, parseSampleMetadataStatus, parseCardLogDetailStatus, parseCardStatus, parseStm32FirmwareVersionStatus, parseString, } from './bleDataParser';
 import { createEmptyDeviceInfo } from './sensorDataDefaults';
+import { parseProductSerial } from '../nfc/routing';
 import { parseDeviceModeStatus } from './deviceModeStatus';
 import { buildI2cConfigRequest, isI2cConfigOperationComplete, parseI2cConfigStatus } from './i2cConfigControl';
 import { buildDeviceResetRequest, createOptimisticDeviceResetStatus, deviceResetOpForTarget, parseDeviceResetStatus, } from './deviceResetControl';
 import { buildLEDBrightnessPayload, parseLEDBrightnessStatus } from './ledBrightness';
 import { buildLEDWindReactiveConfigPayload, isLEDWindReactiveOperationComplete, parseLEDWindReactiveStatus, } from './ledWindReactive';
-import { buildOtaControlRequest, parseOtaControlStatus } from './otaControl';
+import { buildOtaControlRequest, isOtaControlSettled, parseOtaControlStatus } from './otaControl';
 import { buildStm32UpdateControlRequest, parseStm32UpdateControlStatus, } from './stm32UpdateControl';
 import { buildCardLogControlRequest, parseCardLogControlStatus } from './cardLogControl';
 import { buildCardLogSettingsRequest, parseCardLogSettingsStatus } from './cardLogSettings';
@@ -73,6 +74,15 @@ export const readCapacitorBleDeviceInfo = async (deviceId: string): Promise<Devi
         catch { /* Optional cleanup may already have completed. */ }
     }
     return info;
+};
+export const readCapacitorBleProductSerial = async (deviceId: string): Promise<string | null> => {
+    try {
+        const value = await BleClient.read(deviceId, SERVICE_UUIDS.DEVICE_INFORMATION, CHARACTERISTIC_UUIDS.SERIAL_NUMBER);
+        return parseProductSerial(parseString(value));
+    }
+    catch {
+        return null;
+    }
 };
 export const readCapacitorBleStm32FirmwareVersion = (deviceId: string): Promise<Stm32FirmwareVersionStatus | null> => readCapacitorStatus({
     deviceId,
@@ -179,7 +189,7 @@ export const writeCapacitorBleOtaControl = async (deviceId: string, op: OtaContr
     do {
         await wait(OTA_CONTROL_POLL_INTERVAL_MS);
         latest = await readCapacitorBleOtaControlStatus(deviceId);
-        if (latest && latest.lastOp === op && latest.result !== 'queued' && latest.result !== 'busy') {
+        if (latest && isOtaControlSettled(op, latest)) {
             return latest;
         }
     } while (Date.now() < deadline);
@@ -209,7 +219,7 @@ export const writeCapacitorBleStm32UpdateControl = async (deviceId: string, op: 
     do {
         await wait(OTA_CONTROL_POLL_INTERVAL_MS);
         latest = await readCapacitorBleStm32UpdateControlStatus(deviceId);
-        if (latest && latest.lastOp === op && latest.result !== 'queued' && latest.result !== 'busy') {
+        if (latest && isOtaControlSettled(op, latest)) {
             return latest;
         }
     } while (Date.now() < deadline);

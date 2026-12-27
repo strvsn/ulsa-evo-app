@@ -10,11 +10,14 @@ import { userFirmwareLabel } from './userFirmwareLabel';
 import { FirmwareUpdateWizard, type FirmwareWizardStage } from './FirmwareUpdateWizard';
 import { useOtaPreparation } from './useOtaPreparation';
 import { firmwareUpdateError } from './firmwareUpdateError';
-import type { OtaConnectionPhase } from './otaPanelHelpers';
+import { WIFI_JOIN_INSTRUCTION, type OtaConnectionPhase } from './otaPanelHelpers';
 
 type Message = { text: string; role: 'status' | 'alert' } | null;
 
 export interface OtaPanelViewProps {
+  recovered?: boolean;
+  webCheck?: boolean;
+  onDismissCheck?: () => void;
   isConnected: boolean;
   initialSetupMode: boolean;
   initialSetupSupported: boolean;
@@ -54,7 +57,7 @@ export interface OtaPanelViewProps {
 }
 
 export const OtaPanelView = (props: OtaPanelViewProps) => {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(props.recovered));
   const selected = props.firmwareReleases.find((release) => release.id === props.selectedReleaseId);
   const busy = props.firmwareDownloadBusy || props.connectionFlowBusy || props.transferBusy;
   const preparation = useOtaPreparation({
@@ -66,12 +69,13 @@ export const OtaPanelView = (props: OtaPanelViewProps) => {
   });
   const error = firmwareUpdateError(props.message?.role === 'alert' ? props.message.text : null);
   const working = busy || preparation.running;
-  const manualWifi = !props.autoJoinAvailable && !!props.session && !props.networkReady && !working;
+  const manualWifi = (!props.webCheck || props.connectionPhase === 'wifi') &&
+    !props.autoJoinAvailable && !!props.session && !props.networkReady && !working;
   const wifiConnecting = props.connectionFlowBusy &&
     ['softAp', 'iosPrompt', 'wifi'].includes(props.connectionPhase);
-  const stage: FirmwareWizardStage = props.updateComplete ? 'complete'
+  const stage: FirmwareWizardStage = props.recovered ? 'verification' : props.updateComplete ? 'complete'
     : error && !working ? 'error'
-      : props.transferBusy && props.networkReady ? 'updating'
+      : props.transferBusy && (props.webCheck || props.networkReady) ? 'updating'
         : props.networkReady ? 'ready'
           : props.connectionFlowBusy &&
             (props.connectionPhase === 'credentials' || props.connectionPhase === 'physicalAuth') ? 'button'
@@ -80,7 +84,7 @@ export const OtaPanelView = (props: OtaPanelViewProps) => {
               : !props.selectedFirmwareReady ? 'download' : 'button';
   const connectionDescription = '本体の更新用Wi-Fiへ接続しています。';
   const prepare = () => { props.onClearMessage(); preparation.start(); };
-  const dismiss = () => { if (!working) preparation.stop(); setOpen(false); };
+  const dismiss = () => { props.onDismissCheck?.(); if (!working) preparation.stop(); setOpen(false); };
   const canPrepare = (props.isConnected && props.otaSupported) || props.initialSetupMode;
 
   return <>
@@ -100,20 +104,25 @@ export const OtaPanelView = (props: OtaPanelViewProps) => {
       </IonicControlButton>}
     </FirmwareUpdateEntry>
     <FirmwareUpdateWizard isOpen={open} target="ESP32" version={selected ? userFirmwareLabel(selected) : undefined}
+      title={props.recovered ? '接続した本体の更新データを確認しました' : undefined}
       stage={stage} busy={working} onDismiss={dismiss} error={error}
       buttonReady={props.connectionPhase === 'physicalAuth' && props.connectionFlowBusy}
       connectionPhase={props.connectionPhase} connectionRemainingSeconds={props.connectionRemainingSeconds}
       autoJoinAvailable={props.autoJoinAvailable}
       connectionInstruction={stage === 'connection' && props.connectionPhase === 'iosPrompt'
-        ? 'iPhoneのWi-Fi接続確認で「接続」を選んでください。' : undefined}
+        ? WIFI_JOIN_INSTRUCTION : undefined}
       progress={stage === 'updating' ? props.uploadProgress?.percent : undefined}
       progressLabel="ESP32ファームウェア転送の進捗" manualSession={props.session}
-      description={stage === 'complete' ? '本体が再起動します。計測が再開しない場合は、アプリから再接続してください。'
+      description={props.recovered ? '接続した本体のバージョンとビルドが一致しました。'
+        : stage === 'complete' ? '本体が再起動します。計測が再開しない場合は、アプリから再接続してください。'
+        : props.webCheck && stage === 'manualWifi' ? '端末のWi-Fi設定で下のネットワークに接続してください。「インターネットなし」は正常です。戻ったら通信を確認し、ローカルネットワークへのアクセスを求められたら許可してください。'
+        : props.webCheck && stage === 'ready' ? '本体との通信を確認しました。「更新を開始」を押すと転送が始まります。'
+        : props.webCheck && stage === 'connection' && props.connectionPhase === 'wifi' ? '本体との通信を確認しています。許可を求められたら、ローカルネットワークへのアクセスを許可してください。'
         : stage === 'connection' ? connectionDescription : undefined}
       primaryAction={props.updateComplete ? { label: '閉じる', run: dismiss }
         : props.canUpload && !error ? { label: '更新を開始', run: () => { void props.onUpload(); } }
-          : manualWifi ? { label: '接続を確認', run: () => { void props.onRefreshHttpStatus(); } }
-            : props.session && !props.isConnected && !props.networkReady
+          : manualWifi ? { label: props.webCheck ? '本体との通信を確認' : '接続を確認', run: () => { void props.onRefreshHttpStatus(); } }
+            : !props.webCheck && props.session && !props.isConnected && !props.networkReady
               ? { label: '接続を再確認', run: () => { void props.onRefreshHttpStatus(); } }
               : props.selectedFirmwareReady && props.canStartUpdateNetwork && !error
                 ? { label: '本体操作を開始', run: () => { void props.onStartUpdateNetwork(); } }

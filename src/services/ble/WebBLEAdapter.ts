@@ -1,25 +1,28 @@
 import type { SensorData, DeviceInfo, CardStatus, CardLogControlStatus, CardLogDetailStatus, CardLogSettingsStatus, CardLogSettingsWriteRequest, DeviceModeStatus, DeviceResetStatus, DeviceResetTarget, I2cConfigStatus, I2cConfigWriteRequest, Stm32FirmwareVersionStatus, SampleMetadataStatus, DeviceHealthStatus, BLECapabilitiesStatus, LEDBrightnessStatus, LEDWindReactiveConfig, LEDWindReactiveStatus, OtaControlOp, OtaControlStatus, Stm32UpdateControlOp, Stm32UpdateControlSessionBinding, Stm32UpdateControlStatus, RtcTimezoneStatus, RtcTimezoneWriteRequest } from '../../types/ble';
 import type { IBLEAdapter, BLEConnectionState, BLEDevice, BLEParseErrorStats, NotificationStartResult, SensorFieldName, SensorNotificationEvent, SensorStatusCallback, } from './IBLEAdapter';
+import { findWebCharacteristic } from './findWebCharacteristic';
 import { SERVICE_UUIDS, CHARACTERISTIC_UUIDS } from './bleConstants';
 import { isBleDebugEnabled, logBLEDebug } from './bleLogger';
 import { isChromeBrowser } from './platformDetector';
-import { createEmptySensorData } from './sensorDataDefaults';
-import { parseDeviceModeStatus } from './deviceModeStatus';
+import { createEmptySensorData, createEmptyDeviceInfo } from './sensorDataDefaults';
+import { createRegistrationQueue, deviceModeHandler } from './webBleRegistration';
 import { startWebBleCardLogDetailNotification, type WebBleCardLogDetailNotification, } from './webBleCardLogNotifications';
 import { diagnoseWebBleServices, resolveWebBluetoothNodeId, } from './webBleAdapterHelpers';
 import { createWebBleDeviceRequestOptions } from './webBleDiscovery';
-import { readWebBleCapabilitiesStatus, readWebBleDeviceHealthStatus, readWebBleDeviceInfo, readWebBleDeviceModeStatus, readWebBleDeviceResetStatus, readWebBleI2cConfigStatus, readWebBleLedBrightness, readWebBleLedWindReactive, readWebBleOtaControlStatus, readWebBleSampleMetadataStatus, readWebBleCardLogControlStatus, readWebBleCardLogDetailStatus, readWebBleCardLogSettingsStatus, readWebBleCardStatus, readWebBleStm32FirmwareVersion, readWebBleStm32UpdateControlStatus, writeWebBleI2cConfig, writeWebBleLedBrightness, writeWebBleLedWindReactive, writeWebBleOtaControl, writeWebBleStm32UpdateControl, writeWebBleDeviceReset, writeWebBleCardLogging, writeWebBleCardLogSettings, type GetWebBleCharacteristic, } from './webBleFeatureAccessors';
+import { readWebBleCapabilitiesStatus, readWebBleDeviceHealthStatus, readWebBleDeviceInfo, readWebBleProductSerial, readWebBleDeviceModeStatus, readWebBleDeviceResetStatus, readWebBleI2cConfigStatus, readWebBleLedBrightness, readWebBleLedWindReactive, readWebBleOtaControlStatus, readWebBleSampleMetadataStatus, readWebBleCardLogControlStatus, readWebBleCardLogDetailStatus, readWebBleCardLogSettingsStatus, readWebBleCardStatus, readWebBleStm32FirmwareVersion, readWebBleStm32UpdateControlStatus, writeWebBleI2cConfig, writeWebBleLedBrightness, writeWebBleLedWindReactive, writeWebBleOtaControl, writeWebBleStm32UpdateControl, writeWebBleDeviceReset, writeWebBleCardLogging, writeWebBleCardLogSettings, type GetWebBleCharacteristic, } from './webBleFeatureAccessors';
 import { startWebBleSensorNotifications } from './webBleSensorNotifications';
 import { readWebBleRtcTimezoneStatus, writeWebBleRtcTimezone, } from './webBleRtcTimezoneAccessors';
 import { recordPerfEvent } from '../../utils/renderPerfDiagnostics';
+import { readWebShippingReportFromServer } from './shippingReportAccessors';
 export class WebBLEAdapter implements IBLEAdapter {
     private connectionState: BLEConnectionState = 'disconnected';
     private device: BluetoothDevice | null = null;
+    readonly optionalReadScheduling = 'serial' as const;
+    private enqueueRegistration = createRegistrationQueue(() => false);
     private server: BluetoothRemoteGATTServer | null = null;
     private sensorData: SensorData = createEmptySensorData();
     private notificationCallback: ((event: SensorNotificationEvent) => void) | null = null;
     private sensorStatusCallback: SensorStatusCallback | null = null;
-    private disconnectCallback: (() => void) | null = null;
     private characteristics: Map<string, BluetoothRemoteGATTCharacteristic> = new Map();
     private characteristicListeners: Array<{
         characteristic: BluetoothRemoteGATTCharacteristic;
@@ -35,14 +38,13 @@ export class WebBLEAdapter implements IBLEAdapter {
     private sensorNotificationSession = 0;
     private parseErrorCount = 0;
     private lastParseError: string | null = null;
-    async initialize(): Promise<void> {
-    }
+    async initialize(): Promise<void> { }
     async scanAndSelect(): Promise<BLEDevice | null> {
         logBLEDebug('🔵 WebBLEAdapter: scanAndSelect開始');
         const requestOptions = createWebBleDeviceRequestOptions();
         logBLEDebug('📋 フィルター設定:', requestOptions);
         try {
-            logBLEDebug('📱 navigator.bluetooth.requestDevice() 呼び出し中...');
+            logBLEDebug('📱 BLE機器を選択中...');
             this.device = await navigator.bluetooth.requestDevice(requestOptions);
             logBLEDebug('デバイスが選択されました:', this.device);
             if (!this.device) {
@@ -68,18 +70,21 @@ export class WebBLEAdapter implements IBLEAdapter {
         if (!this.device || this.device.id !== deviceId) {
             throw new Error('Device not found. Please scan first.');
         }
-        this.disconnectCallback = onDisconnect ?? null;
         if (this.disconnectHandler) {
             this.device.removeEventListener('gattserverdisconnected', this.disconnectHandler);
         }
-        this.disconnectHandler = () => {
+        const lost = () => {
+            if (this.disconnectHandler !== lost)
+                return;
             this.connectionState = 'disconnected';
             this.clearLocalNotificationState();
             this.server = null;
-            this.characteristics.clear();
-            this.disconnectCallback?.();
+            this.characteristics = new Map();
+            onDisconnect?.();
         };
-        this.device.addEventListener('gattserverdisconnected', this.disconnectHandler);
+        this.enqueueRegistration = createRegistrationQueue(() => this.disconnectHandler === lost && this.connectionState === 'connected');
+        this.disconnectHandler = lost;
+        this.device.addEventListener('gattserverdisconnected', lost);
         this.connectionState = 'connecting';
         try {
             this.server = await this.device.gatt?.connect() ?? null;
@@ -128,6 +133,13 @@ export class WebBLEAdapter implements IBLEAdapter {
             this.cardLogDetailNotification = null;
         }
     }
+    captureConnection(deviceId: string): () => boolean {
+        const owner = this.disconnectHandler;
+        const device = this.device;
+        const server = this.server;
+        return () => !!owner && !!server && device?.id === deviceId && this.device === device &&
+            this.server === server && this.disconnectHandler === owner && this.connectionState === 'connected';
+    }
     getConnectionState(): BLEConnectionState {
         return this.connectionState;
     }
@@ -151,6 +163,7 @@ export class WebBLEAdapter implements IBLEAdapter {
         }
     }
     private invalidateSensorNotificationSession(): void {
+        this.repairField = undefined;
         this.sensorNotificationSession++;
     }
     private detachCharacteristicListeners(): Array<{
@@ -219,25 +232,13 @@ export class WebBLEAdapter implements IBLEAdapter {
             console.warn('[BLE] センサーデータ解析エラー。sampleを破棄します:', error);
         }
     }
-    private async getCharacteristic(serviceUuid: string, characteristicUuid: string, warnOnFailure = true): Promise<BluetoothRemoteGATTCharacteristic | null> {
-        const key = `${serviceUuid}:${characteristicUuid}`;
-        if (this.characteristics.has(key)) {
-            return this.characteristics.get(key)!;
-        }
-        if (!this.server)
-            return null;
-        try {
-            const service = await this.server.getPrimaryService(serviceUuid);
-            const characteristic = await service.getCharacteristic(characteristicUuid);
-            this.characteristics.set(key, characteristic);
-            return characteristic;
-        }
-        catch (e) {
-            if (warnOnFailure) {
-                console.warn(`⚠️ getCharacteristic失敗 [service=${serviceUuid}, char=${characteristicUuid}]:`, (e as Error).message);
-            }
-            return null;
-        }
+    private getCharacteristic(service: string, id: string, warn = true) {
+        return findWebCharacteristic(this.server, this.characteristics, service, id, warn);
+    }
+    repairField?: IBLEAdapter['repairField'];
+    async readLinkHistory() {
+        const link = await this.getCharacteristic(SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS.LINK_HISTORY, false);
+        return link ? this.enqueueRegistration(() => link.readValue()) : null;
     }
     private getCharacteristicAccess(): GetWebBleCharacteristic {
         return (serviceUuid, characteristicUuid, warnOnFailure) => this.getCharacteristic(serviceUuid, characteristicUuid, warnOnFailure);
@@ -249,15 +250,20 @@ export class WebBLEAdapter implements IBLEAdapter {
         if (!this.server) {
             throw new Error('デバイスが接続されていません');
         }
+        const server = this.server;
         if (isBleDebugEnabled())
             await this.diagnoseServices();
         await this.stopSensorNotifications();
+        if (server !== this.server)
+            throw new Error('接続が変わりました');
         this.resetParseErrorStats();
         this.resetSensorDataState();
         const sensorNotificationSession = ++this.sensorNotificationSession;
         this.notificationCallback = callback;
         this.sensorStatusCallback = onSensorStatus ?? null;
         return startWebBleSensorNotifications({
+            enqueue: this.enqueueRegistration,
+            installRepair: repair => { this.repairField = repair; },
             getCharacteristic: (serviceUuid, characteristicUuid, warnOnFailure) => this.getCharacteristic(serviceUuid, characteristicUuid, warnOnFailure),
             emitParsedSensorData: (update, requiredField) => this.emitParsedSensorData(update, requiredField),
             updateSensorData: (patch) => {
@@ -303,58 +309,65 @@ export class WebBLEAdapter implements IBLEAdapter {
         }
     }
     async getDeviceInfo(): Promise<DeviceInfo> {
-        return readWebBleDeviceInfo(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleDeviceInfo(this.getCharacteristicAccess())) : createEmptyDeviceInfo();
     }
+    getProductSerialNumber = (): Promise<string | null> => readWebBleProductSerial(this.getCharacteristicAccess());
     async getStm32FirmwareVersion(): Promise<Stm32FirmwareVersionStatus | null> {
-        return readWebBleStm32FirmwareVersion(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleStm32FirmwareVersion(this.getCharacteristicAccess())) : null;
     }
     async getSampleMetadataStatus(): Promise<SampleMetadataStatus | null> {
-        return readWebBleSampleMetadataStatus(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleSampleMetadataStatus(this.getCharacteristicAccess())) : null;
     }
     async getDeviceHealthStatus(): Promise<DeviceHealthStatus | null> {
-        return readWebBleDeviceHealthStatus(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleDeviceHealthStatus(this.getCharacteristicAccess())) : null;
     }
     async getCapabilitiesStatus(): Promise<BLECapabilitiesStatus | null> {
-        return readWebBleCapabilitiesStatus(this.getCharacteristicAccess());
+        if (!this.server)
+            return null;
+        return this.enqueueRegistration(() => readWebBleCapabilitiesStatus(this.getCharacteristicAccess()));
+    }
+    async getShippingReport(isCurrent = () => this.connectionState === 'connected') {
+        const server = this.server;
+        return readWebShippingReportFromServer(server, () => this.server === server && isCurrent());
     }
     async getLedBrightness(): Promise<LEDBrightnessStatus | null> {
-        return readWebBleLedBrightness(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleLedBrightness(this.getCharacteristicAccess())) : null;
     }
     async setLedBrightness(brightness: number): Promise<LEDBrightnessStatus | null> {
         return writeWebBleLedBrightness(this.getCharacteristicAccess(), brightness);
     }
     async getLedWindReactive(): Promise<LEDWindReactiveStatus | null> {
-        return readWebBleLedWindReactive(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleLedWindReactive(this.getCharacteristicAccess())) : null;
     }
     async setLedWindReactive(config: LEDWindReactiveConfig): Promise<LEDWindReactiveStatus | null> {
         return writeWebBleLedWindReactive(this.getCharacteristicAccess(), config);
     }
     async getOtaControlStatus(): Promise<OtaControlStatus | null> {
-        return readWebBleOtaControlStatus(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleOtaControlStatus(this.getCharacteristicAccess())) : null;
     }
     async writeOtaControl(op: OtaControlOp): Promise<OtaControlStatus | null> {
-        return writeWebBleOtaControl(this.getCharacteristicAccess(), op);
+        return this.server ? this.enqueueRegistration(() => writeWebBleOtaControl(this.getCharacteristicAccess(), op)) : null;
     }
     async getStm32UpdateControlStatus(): Promise<Stm32UpdateControlStatus | null> {
-        return readWebBleStm32UpdateControlStatus(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleStm32UpdateControlStatus(this.getCharacteristicAccess())) : null;
     }
     async writeStm32UpdateControl(op: Stm32UpdateControlOp, binding?: Stm32UpdateControlSessionBinding): Promise<Stm32UpdateControlStatus | null> {
-        return writeWebBleStm32UpdateControl(this.getCharacteristicAccess(), op, binding);
+        return this.server ? this.enqueueRegistration(() => writeWebBleStm32UpdateControl(this.getCharacteristicAccess(), op, binding)) : null;
     }
     async getDeviceResetStatus(): Promise<DeviceResetStatus | null> {
-        return readWebBleDeviceResetStatus(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleDeviceResetStatus(this.getCharacteristicAccess())) : null;
     }
     async resetDevice(target: DeviceResetTarget): Promise<DeviceResetStatus | null> {
         return writeWebBleDeviceReset(this.getCharacteristicAccess(), target);
     }
     async getCardStatus(): Promise<CardStatus | null> {
-        return readWebBleCardStatus(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleCardStatus(this.getCharacteristicAccess())) : null;
     }
     async getCardLogControlStatus(): Promise<CardLogControlStatus | null> {
-        return readWebBleCardLogControlStatus(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleCardLogControlStatus(this.getCharacteristicAccess())) : null;
     }
     async getCardLogDetailStatus(): Promise<CardLogDetailStatus | null> {
-        return readWebBleCardLogDetailStatus(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleCardLogDetailStatus(this.getCharacteristicAccess())) : null;
     }
     async startCardLogDetailNotifications(callback: (status: CardLogDetailStatus) => void): Promise<boolean> {
         if (!this.server)
@@ -363,7 +376,7 @@ export class WebBLEAdapter implements IBLEAdapter {
         const characteristic = await this.getCharacteristic(SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS.CARD_LOG_DETAIL, false);
         if (!characteristic)
             return false;
-        this.cardLogDetailNotification = await startWebBleCardLogDetailNotification(characteristic, callback);
+        this.cardLogDetailNotification = await startWebBleCardLogDetailNotification(characteristic, callback, () => this.enqueueRegistration(() => characteristic.startNotifications()));
         if (!this.cardLogDetailNotification)
             return false;
         if (this.connectionState !== 'connected' || !this.server) {
@@ -382,7 +395,7 @@ export class WebBLEAdapter implements IBLEAdapter {
         catch { /* Optional cleanup may already have completed. */ }
     }
     async getCardLogSettingsStatus(): Promise<CardLogSettingsStatus | null> {
-        return readWebBleCardLogSettingsStatus(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleCardLogSettingsStatus(this.getCharacteristicAccess())) : null;
     }
     async setCardLogging(enabled: boolean): Promise<CardLogControlStatus | null> {
         return writeWebBleCardLogging(this.getCharacteristicAccess(), enabled);
@@ -391,7 +404,9 @@ export class WebBLEAdapter implements IBLEAdapter {
         return writeWebBleCardLogSettings(this.getCharacteristicAccess(), request);
     }
     async getDeviceModeStatus(): Promise<DeviceModeStatus | null> {
-        return readWebBleDeviceModeStatus(this.getCharacteristicAccess());
+        if (!this.server)
+            return null;
+        return this.enqueueRegistration(() => readWebBleDeviceModeStatus(this.getCharacteristicAccess()));
     }
     async startDeviceModeNotifications(callback: (status: DeviceModeStatus) => void): Promise<boolean> {
         if (!this.server) {
@@ -402,22 +417,11 @@ export class WebBLEAdapter implements IBLEAdapter {
         if (!deviceMode || !deviceMode.properties.notify) {
             return false;
         }
-        const handler = (event: Event) => {
-            const target = event.target as BluetoothRemoteGATTCharacteristic;
-            const value = target.value;
-            if (!value)
-                return;
-            try {
-                callback(parseDeviceModeStatus(value));
-            }
-            catch (error) {
-                console.warn('[BLE] ESP32モードNotify解析失敗:', error);
-            }
-        };
+        const handler = deviceModeHandler(callback);
         try {
             deviceMode.addEventListener('characteristicvaluechanged', handler);
             this.deviceModeNotification = { characteristic: deviceMode, handler };
-            await deviceMode.startNotifications();
+            await this.enqueueRegistration(() => deviceMode.startNotifications());
             return true;
         }
         catch (error) {
@@ -437,13 +441,16 @@ export class WebBLEAdapter implements IBLEAdapter {
         catch { /* Optional cleanup may already have completed. */ }
     }
     async getI2cConfigStatus(): Promise<I2cConfigStatus | null> {
-        return readWebBleI2cConfigStatus(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleI2cConfigStatus(this.getCharacteristicAccess())) : null;
     }
     async writeI2cConfig(request: I2cConfigWriteRequest): Promise<I2cConfigStatus | null> {
+        if (request.op === 'read' && this.server) {
+            return this.enqueueRegistration(() => writeWebBleI2cConfig(this.getCharacteristicAccess(), request));
+        }
         return writeWebBleI2cConfig(this.getCharacteristicAccess(), request);
     }
     async getRtcTimezoneStatus(): Promise<RtcTimezoneStatus | null> {
-        return readWebBleRtcTimezoneStatus(this.getCharacteristicAccess());
+        return this.server ? this.enqueueRegistration(() => readWebBleRtcTimezoneStatus(this.getCharacteristicAccess())) : null;
     }
     async writeRtcTimezone(request: RtcTimezoneWriteRequest): Promise<RtcTimezoneStatus | null> {
         return writeWebBleRtcTimezone(this.getCharacteristicAccess(), request);

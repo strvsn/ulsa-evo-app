@@ -180,6 +180,48 @@ describe('StatusCard accessibility', () => {
     expect(status).toHaveTextContent('BLE接続状態: 計測無効。ULSA EVO #1: 再起動が必要');
   });
 
+  it('shows the DIS product serial under the live device line without gating LIVE', () => {
+    vi.useFakeTimers();
+    try {
+      const onClick = vi.fn();
+      const { rerender } = render(<StatusCard connectionState="connected" dataState="live"
+        deviceName="ULSA EVO #12" productSerial={null} onClick={onClick} />);
+      expect(screen.getByText('ULSA EVO #12')).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('ULSA EVO #12 データ受信中');
+      expect(screen.getByText('SN: 読取り中…')).toBeInTheDocument();
+      expect(screen.getByText('LIVE')).toBeInTheDocument();
+
+      rerender(<StatusCard connectionState="connected" dataState="live"
+        deviceName="ULSA EVO #12" productSerial="1A2B3C4D5E6F" onClick={onClick} />);
+      expect(screen.getByText('SN: 1A2B3C-4D5E6F')).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('SN: 1A2B3C-4D5E6F');
+      expect(screen.getByText('LIVE')).toBeInTheDocument();
+
+      rerender(<StatusCard connectionState="connected" dataState="live"
+        deviceName="ULSA EVO #12" productSerial={null} onClick={onClick} />);
+      act(() => vi.advanceTimersByTime(3500));
+      expect(screen.getByText('SN: 取得できません')).toBeInTheDocument();
+      expect(screen.getByText('LIVE')).toBeInTheDocument();
+
+      rerender(<StatusCard connectionState="disconnected" dataState="idle"
+        deviceName={null} productSerial={null} onClick={onClick} />);
+      expect(screen.queryByText(/SN:/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps NFC-directed card copy truthful while connection changes', () => {
+    const nfcRoute = { routingId: '1a2b3c4d5e6f', message: '指定された本体を検索中', tone: 'progress' as const };
+    const { rerender } = render(<StatusCard connectionState="disconnected" dataState="idle"
+      deviceName={null} nfcRoute={nfcRoute} onClick={vi.fn()} />);
+    expect(screen.getByText('指定SN: 1A2B3C-4D5E6F')).toBeInTheDocument();
+    rerender(<StatusCard connectionState="scanning" dataState="idle" deviceName={null}
+      nfcRoute={nfcRoute} onClick={vi.fn()} />);
+    expect(screen.getByText('指定SN: 1A2B3C-4D5E6F')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('NFC指定の本体に接続中');
+  });
+
   it('does not rerender for new sensor snapshots when the displayed status fields are unchanged', () => {
     const onClick = vi.fn();
     const firstSnapshot = {

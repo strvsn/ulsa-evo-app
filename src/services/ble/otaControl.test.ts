@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildOtaControlRequest, parseOtaControlStatus } from './otaControl';
+import { buildOtaControlRequest, isOtaControlSettled, parseOtaControlStatus } from './otaControl';
 
 const encoder = new TextEncoder();
 
@@ -188,5 +188,33 @@ describe('otaControl', () => {
     expect(conflict.result).toBe('peerConflict');
     expect(conflict.recoveryPortal).toBe(true);
     expect(conflict.reservedFlagSet).toBe(true);
+  });
+});
+
+describe('OTA preparation state', () => {
+  const packet = new Uint8Array(23);
+  packet[0] = 3;
+  packet[2] = 7;
+  packet[5] = 0x10;
+  packet[14] = 60;
+  const pending = parseOtaControlStatus(new DataView(packet.buffer));
+
+  it('ends the preparation poll on the pending READ response without granting access', () => {
+    expect(isOtaControlSettled('preparePortal', pending)).toBe(true);
+    expect(pending.physicalAuthGranted).toBe(false);
+    expect(pending.hasCredentials).toBe(false);
+    expect(isOtaControlSettled('activatePortal', pending)).toBe(false);
+    expect(isOtaControlSettled('stopOrCancel', pending)).toBe(false);
+  });
+
+  it('rejects unrelated, ambiguous and expired READ responses', () => {
+    for (const [index, value] of [
+      [0, 2], [0, 4], [2, 0], [2, 1], [2, 2], [2, 8], [5, 0], [5, 0x11], [5, 0x14],
+      [5, 0x18], [5, 0x30], [5, 0x50], [5, 0x90], [6, 1], [14, 0],
+    ]) {
+      const other = packet.slice();
+      other[index] = value;
+      expect(isOtaControlSettled('preparePortal', parseOtaControlStatus(new DataView(other.buffer)))).toBe(false);
+    }
   });
 });

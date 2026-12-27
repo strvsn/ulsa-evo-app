@@ -1,3 +1,4 @@
+import { reportPreferenceWrite } from '../../utils/preferenceNotice';
 import { useCallback, useState } from 'react';
 
 export const DERIVED_METRIC_PREFERENCES_STORAGE_KEY = 'ulsa-evo-derived-metric-cards-v1';
@@ -57,8 +58,9 @@ const readStoredSelection = (): DerivedMetricId[] => {
 const storeSelection = (ids: readonly DerivedMetricId[]): void => {
   try {
     window.localStorage.setItem(DERIVED_METRIC_PREFERENCES_STORAGE_KEY, JSON.stringify(ids));
+    reportPreferenceWrite(DERIVED_METRIC_PREFERENCES_STORAGE_KEY, true);
   } catch {
-    // Private browsing or a storage policy may disable persistence. The visible state still works for this session.
+    reportPreferenceWrite(DERIVED_METRIC_PREFERENCES_STORAGE_KEY, false);
   }
 };
 

@@ -2,8 +2,6 @@ import type { DeviceInfo, SensorData } from '../../types/ble';
 export const createEmptySensorData = (): SensorData => ({
     windDirection: Number.NaN,
     windSpeed: Number.NaN,
-    windSpeedA: null,
-    windSpeedB: null,
     temperature: Number.NaN,
     soundSpeed: Number.NaN,
     headingSpeed: Number.NaN,
@@ -11,6 +9,7 @@ export const createEmptySensorData = (): SensorData => ({
     timestamp: Date.now(),
 });
 export const createEmptyDeviceInfo = (): DeviceInfo => ({
+    productSerial: null,
     firmwareRevision: '',
     softwareRevision: '',
     manufacturerName: '',

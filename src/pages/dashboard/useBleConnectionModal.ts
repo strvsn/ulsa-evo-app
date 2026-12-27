@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BLEDeviceInfo, BLEConnectionState } from '../../hooks/useBLE';
 import type { BLEPlatformInfo } from '../../services/ble';
 import { useContinuousNativeBleScan } from './useContinuousNativeBleScan';
@@ -11,6 +11,7 @@ interface UseBleConnectionModalOptions {
   scanAndConnect: () => Promise<void>;
   cancelScan: () => Promise<void>;
   connectToDevice: (device: BLEDeviceInfo) => Promise<void>;
+  onReturnToNfc?: () => void;
 }
 
 /** Owns connection-dialog lifecycle without coupling dashboard layout to BLE scan timing. */
@@ -22,10 +23,12 @@ export const useBleConnectionModal = ({
   scanAndConnect,
   cancelScan,
   connectToDevice,
+  onReturnToNfc,
 }: UseBleConnectionModalOptions) => {
   const [bleModalPresented, setBleModalPresented] = useState(false);
   const [showBLEModal, setShowBLEModal] = useState(false);
   const [dismissAfterConnection, setDismissAfterConnection] = useState(false);
+  const returnToNfcOnClose = useRef(false);
   const {
     isContinuousNativeScanActive,
     beginContinuousNativeScan,
@@ -40,11 +43,18 @@ export const useBleConnectionModal = ({
     cancelNativeScan: cancelScan,
   });
 
+  const finishNfcReturn = useCallback(() => {
+    if (!returnToNfcOnClose.current) return;
+    returnToNfcOnClose.current = false;
+    onReturnToNfc?.();
+  }, [onReturnToNfc]);
+
   const handleBLEModalDismiss = useCallback(() => {
     stopContinuousNativeScan();
     setDismissAfterConnection(false);
     setShowBLEModal(false);
-  }, [stopContinuousNativeScan]);
+    finishNfcReturn();
+  }, [finishNfcReturn, stopContinuousNativeScan]);
 
   const handleBleScanAndConnect = useCallback(() => {
     setDismissAfterConnection(true);
@@ -59,17 +69,20 @@ export const useBleConnectionModal = ({
     void connectToDevice(device);
   }, [connectToDevice, stopContinuousNativeScan]);
 
-  const handleStatusCardClick = useCallback(() => {
+  const openConnectionDetails = useCallback(() => {
     setBleModalPresented(true);
-
-    if (connectionState !== 'disconnected') {
-      setShowBLEModal(true);
-      return;
-    }
-
     setShowBLEModal(true);
-    handleBleScanAndConnect();
-  }, [connectionState, handleBleScanAndConnect]);
+  }, []);
+
+  const handleStatusCardClick = useCallback(() => {
+    openConnectionDetails();
+    if (connectionState === 'disconnected') handleBleScanAndConnect();
+  }, [connectionState, handleBleScanAndConnect, openConnectionDetails]);
+
+  const handleOpenFromNfc = useCallback(() => {
+    returnToNfcOnClose.current = true;
+    handleStatusCardClick();
+  }, [handleStatusCardClick]);
 
   useEffect(() => {
     if (!showBLEModal || !dismissAfterConnection || connectionState !== 'connected') return;
@@ -77,7 +90,8 @@ export const useBleConnectionModal = ({
     stopContinuousNativeScan();
     setDismissAfterConnection(false);
     setShowBLEModal(false);
-  }, [connectionState, dismissAfterConnection, showBLEModal, stopContinuousNativeScan]);
+    finishNfcReturn();
+  }, [connectionState, dismissAfterConnection, finishNfcReturn, showBLEModal, stopContinuousNativeScan]);
 
   return {
     bleModalPresented,
@@ -87,5 +101,7 @@ export const useBleConnectionModal = ({
     handleBleScanAndConnect,
     handleConnectToBleDevice,
     handleStatusCardClick,
+    openConnectionDetails,
+    handleOpenFromNfc,
   };
 };

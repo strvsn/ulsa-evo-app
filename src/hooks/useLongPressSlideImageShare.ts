@@ -84,6 +84,13 @@ export const useLongPressSlideImageShare = (isActive: boolean) => {
   }, [enabled]);
 
   return {
+    enabled,
+    shareFromButton: (element: HTMLElement) => {
+      if (!enabled) return;
+      cancelPending();
+      setError(null);
+      void share(element);
+    },
     handlers: {
       onTouchStart,
       onTouchMove,

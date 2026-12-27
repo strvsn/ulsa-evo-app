@@ -25,6 +25,7 @@ createRoot(container).render(
     <LogRecordingCard
       active={cardRecording || appRecording}
       disabled={cardUnavailable}
+      cardHint={cardUnavailable ? 'カードなし' : undefined}
       hasError={false}
       modeLabel={scenario ?? 'none'}
       elapsedLabel="123:45:56"

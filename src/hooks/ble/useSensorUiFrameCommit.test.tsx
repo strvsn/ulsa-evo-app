@@ -9,8 +9,6 @@ const sample = (overrides: Partial<SensorData> = {}): SensorData => ({
     temperature: 20,
     soundSpeed: 343,
     headingSpeed: 0,
-    windSpeedA: null,
-    windSpeedB: null,
     nodeId: 1,
     sensorStatus: 1,
     ...overrides,
@@ -115,6 +113,26 @@ describe('useSensorUiFrameCommit', () => {
         }));
         expect(setters.setDataState).toHaveBeenCalledWith('live');
         expect(setters.setConnectedDevice).toHaveBeenCalledOnce();
+    });
+    it('does not advertise live measurements when only optional notifications continue', () => {
+        const setters = {
+            lastSensorDataAtRef: { current: null as number | null },
+            setDataState: vi.fn(),
+            setConnectedDevice: vi.fn(),
+        };
+        const { result } = renderHook(() => useSensorUiFrameCommit(setters));
+        const send = (field: 'windSpeed' | 'soundSpeed', at: number) => act(() => {
+            result.current.enqueueSensorUiUpdate(sample({ timestamp: at }), field, at, true);
+        });
+        send('soundSpeed', 0);
+        expect(setters.setDataState).not.toHaveBeenCalled();
+        send('windSpeed', 100);
+        send('soundSpeed', 3100);
+        expect(setters.setDataState).toHaveBeenLastCalledWith('live');
+        send('soundSpeed', 3101);
+        expect(setters.setDataState).toHaveBeenLastCalledWith('stale');
+        send('windSpeed', 3102);
+        expect(setters.setDataState).toHaveBeenLastCalledWith('live');
     });
     it('cancels an old connection frame before it can restore stale state', () => {
         const setters = {

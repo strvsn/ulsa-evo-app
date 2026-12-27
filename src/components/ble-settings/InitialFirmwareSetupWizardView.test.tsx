@@ -55,6 +55,7 @@ const createProps = (
   message: null,
   autoJoinAvailable: true,
   requiresManualBleConnection: false,
+  onReloadCatalog: vi.fn(),
   onCacheFirmware: vi.fn(),
   onStartUpdateNetwork: vi.fn(),
   onRetryInitialConnection: vi.fn(),
@@ -90,9 +91,9 @@ describe('InitialFirmwareSetupWizardView', () => {
     const { rerender } = render(<InitialFirmwareSetupWizardView {...props} />);
 
     expect(screen.getByRole('img', { name: 'ULSA EVO本体' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'アプリ接続にはファームウェア更新が必要です' })).toBeInTheDocument();
-    expect(screen.getByText(/基本機能のみが実装された「工場出荷ファーム」/)).toBeInTheDocument();
-    expect(screen.getByText(/ワイヤレス接続やログ機能/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'ULSA EVOをアプリと連携するには' })).toBeInTheDocument();
+    expect(screen.getByText(/工場出荷時のULSA EVOには、基本機能のみが搭載されています/)).toBeInTheDocument();
+    expect(screen.getByText(/本体にデモファームウェアをインストールしてください/)).toBeInTheDocument();
     expect(screen.queryByText('工場出荷時の状態')).not.toBeInTheDocument();
     expect(screen.queryByText(/INITIAL|Initial/)).not.toBeInTheDocument();
     const startButton = screen.getByText('インストールを始める').closest('ion-button');
@@ -140,7 +141,7 @@ describe('InitialFirmwareSetupWizardView', () => {
       selectedFirmwareReady: true, connectionFlowBusy: true, connectionPhase: 'iosPrompt',
     })} />);
     expect(screen.getByRole('heading', { name: '本体に接続しています' })).toBeInTheDocument();
-    expect(screen.getByText('iPhoneのWi-Fi接続確認で「接続」を選んでください。')
+    expect(screen.getByText('Wi-Fi接続の確認画面で「接続」を選んでください。')
       .closest('.initial-setup-footer')).not.toBeNull();
     expect(screen.queryByTestId('initial-setup-progress-ring')).not.toBeInTheDocument();
     expect(document.querySelector('.initial-setup-busy-status ion-spinner')).not.toBeNull();
@@ -156,6 +157,7 @@ describe('InitialFirmwareSetupWizardView', () => {
     rerender(<InitialFirmwareSetupWizardView {...retryProps} />);
     expect(screen.getByRole('heading', { name: '更新用Wi-Fiを確認できません' })).toBeInTheDocument();
     expect(screen.getByText('ulsa-evo-initial')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/iPhone|iPad/);
     fireEvent.click(screen.getByText('接続を再確認'));
     expect(retryProps.onRetryInitialConnection).toHaveBeenCalledOnce();
 
@@ -232,10 +234,9 @@ describe('InitialFirmwareSetupWizardView', () => {
       autoJoinAvailable: false,
     });
     const { rerender } = render(<InitialFirmwareSetupWizardView {...props} />);
-    for (const label of ['評価・開発用デモファームウェア', '動作保証はありません', '保証・補償について', 'オープンソースとして公開']) {
-      fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(label) }));
-    }
-    fireEvent.click(screen.getByText('インストールを始める'));
+    expect(screen.queryByText('インストールを始める')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByRole('heading', { name: '転送完了' })).toBeVisible();
     rerender(<InitialFirmwareSetupWizardView {...createProps({
       transferComplete: true,
       transferBusy: true,
@@ -247,14 +248,18 @@ describe('InitialFirmwareSetupWizardView', () => {
     expect(screen.queryByText('本体の起動を確認しています')).not.toBeInTheDocument();
     rerender(<InitialFirmwareSetupWizardView {...props} />);
 
-    expect(screen.getByRole('heading', { name: '本体へ接続してください' })).toBeInTheDocument();
-    expect(screen.getByText(/Web版では自動接続されません/)).toBeInTheDocument();
-    expect(screen.getByText(/画面上部の「BLEデバイス」を押し/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '転送完了' })).toBeInTheDocument();
+    expect(screen.getByText(/Web版は自動接続されません/)).toBeInTheDocument();
+    expect(screen.getByText(/上部の「本体に接続」を押してください/)).toBeInTheDocument();
     expect(screen.queryByText('インストールは完了しました。本体への接続を確認します。')).not.toBeInTheDocument();
     expect(screen.queryByText('本体との接続を再確認')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText('ダイアログを閉じる'));
+    fireEvent.click(screen.getByText('閉じて計測画面へ'));
     expect(props.onDismiss).toHaveBeenCalledOnce();
     expect(props.onRetryVerification).not.toHaveBeenCalled();
+    rerender(<InitialFirmwareSetupWizardView {...props} canSelectAfterTransfer />);
+    fireEvent.click(screen.getByText('本体を選んで接続'));
+    expect(props.onRetryVerification).toHaveBeenCalledOnce();
+    expect(props.onUpload).not.toHaveBeenCalled();
   });
 
   it('persists the checkbox choice when the user closes the wizard', () => {

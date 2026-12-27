@@ -8,7 +8,7 @@
   --height: min(88vh, 760px);
   --max-height: 88vh;
   --border-radius: 24px;
-  --box-shadow: 0 24px 70px rgba(0, 0, 0, 0.36);
+  --box-shadow: var(--instrument-dialog-shadow);
   --ion-safe-area-top: 0px;
   --ion-safe-area-bottom: 0px;
   --ion-safe-area-left: 0px;
@@ -170,7 +170,7 @@
   border-radius: 20px;
   background: rgba(18, 22, 26, 0.66);
   border: 1px solid rgba(255, 255, 255, 0.24);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--instrument-card-shadow);
   color: inherit;
   overflow: hidden;
   --background: transparent;
@@ -321,7 +321,7 @@
 }
 
 .ble-parse-error-detail,
-.device-id,
+.ble-device-serial,
 .device-mode-badges + ion-list h3,
 .rtc-time-badges + ion-list h3 {
   word-break: break-word;

@@ -111,6 +111,15 @@ describe('firmwareReleaseCatalog', () => {
     });
   });
 
+  it.each(['bi', 'Bin', 'bin!'])('refuses altered downloads %s before Wi-Fi', async body => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body)));
+    await expect(downloadEsp32FirmwareRelease({
+      id: '1', tagName: 'test', title: 'test', publishedAt: '', size: 3, latest: true,
+      downloadUrl: 'https://ulsa.example/api/firmware/download',
+      firmwareSha256: '51a1f05af85e342e3c849b47d387086476282d5f50dc240c19216d6edfb1eb5a',
+    })).rejects.toThrow('更新データ');
+  });
+
   it('downloads the selected firmware release as firmware.bin', async () => {
     const fetchMock = vi.fn(async () => new Response('bin', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
@@ -124,6 +133,9 @@ describe('firmwareReleaseCatalog', () => {
       latest: true,
     };
 
+    await expect(downloadEsp32FirmwareRelease(release)).rejects.toThrow('配布情報');
+    expect(fetchMock).not.toHaveBeenCalled();
+    release.firmwareSha256 = '51a1f05af85e342e3c849b47d387086476282d5f50dc240c19216d6edfb1eb5a';
     const file = await downloadEsp32FirmwareRelease(release);
 
     expect(fetchMock).toHaveBeenCalledWith(

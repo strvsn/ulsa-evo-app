@@ -1,10 +1,12 @@
-import { useRef, useMemo, useCallback, forwardRef, useImperativeHandle, useEffect } from 'react';
+import { createRef, useRef, useMemo, useCallback, forwardRef, useImperativeHandle, useEffect } from 'react';
 import ReactECharts from 'echarts-for-react';
-import { convertWindSpeed, type WindSpeedUnit } from '../../utils/windSpeedConverter';
+import { convertWindSpeed, displaySpeedMps, formatLiveSpeed, type WindSpeedUnit } from '../../utils/windSpeedConverter';
 import { DEFAULT_ULSA_THEME_INDEX, themes } from '../../constants/themes';
 import type { DisplaySampleListener } from '../../hooks/ble/types';
 
-export type GaugeType = 'windSpeed' | 'temperature' | 'soundSpeed';
+import { GAUGE_MIN } from './gaugeScale';
+
+export type GaugeType = keyof typeof GAUGE_MIN;
 
 interface GaugeChartProps {
   selectedGauge: GaugeType;
@@ -53,6 +55,34 @@ interface GaugeDisplayState {
   ariaDescription: string;
 }
 
+const gaugeText = (display: GaugeDisplayState) => {
+  if (!display.hasValue) return '{value|--}';
+  const text = Array.from(display.formattedValue, glyph =>
+    glyph === '.' ? '{point|.}' : `{digit|${glyph}}`).join('');
+  return `${text}\n{unit|${display.unit}}`;
+};
+
+const gaugeData = (display: GaugeDisplayState) => [{
+  value: Math.min(Math.max(display.rawValue, display.min), display.max),
+  name: display.name,
+}];
+
+// Center only visible cells, like the radial gauge. Padding shifts short values.
+const gaugeReadoutStyles = (size: number, color: string) => {
+  const value = {
+    fontSize: size,
+    fontWeight: 700,
+    color,
+    lineHeight: size,
+    fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif',
+  };
+  return {
+    value,
+    digit: { ...value, width: size * 0.63 },
+    point: { ...value, width: size * 0.28 },
+  };
+};
+
 /**
  * ゲージチャートコンポーネント
  * 風速・音仮温度・音速を円形ゲージで表示
@@ -72,11 +102,16 @@ const GaugeChart = forwardRef<GaugeChartRef, GaugeChartProps>(({
 }, ref) => {
   const chartRef = useRef<ReactECharts | null>(null);
   const disposedRef = useRef(false);
-  const liveValuesRef = useRef({ windSpeed, temperature, soundSpeed });
-  const lastImperativeValueRef = useRef<number | null | undefined>(undefined);
-  if (!subscribeDisplaySamples) {
-    liveValuesRef.current = { windSpeed, temperature, soundSpeed };
-  }
+  // The local cache belongs to the display subscription. A new or resumed
+  // connection starts empty until its first frame, including on a tab change.
+  const live = useMemo(() => ({
+    subscribe: subscribeDisplaySamples,
+    values: createRef<Pick<GaugeChartProps, 'windSpeed' | 'temperature' | 'soundSpeed'>>(),
+  }), [subscribeDisplaySamples]);
+  const directValues = useMemo(() => subscribeDisplaySamples
+    ? null
+    : { windSpeed, temperature, soundSpeed },
+  [subscribeDisplaySamples, windSpeed, temperature, soundSpeed]);
 
   // コンテナサイズに応じたスケール係数
   const scale = containerSize / 400;
@@ -84,7 +119,6 @@ const GaugeChart = forwardRef<GaugeChartRef, GaugeChartProps>(({
     name: Math.max(Math.round(16 * scale), 11),
     axisLabel: Math.max(Math.round(18 * scale), 12),
     value: Math.max(Math.round(50 * scale), 28),
-    unit: Math.max(Math.round(25 * scale), 14),
   };
   const gaugeWidth = Math.max(Math.round(24 * scale), 14);
 
@@ -130,7 +164,7 @@ const GaugeChart = forwardRef<GaugeChartRef, GaugeChartProps>(({
       windSpeed: displayedWindSpeed,
       temperature: displayedTemperature,
       soundSpeed: displayedSoundSpeed,
-    } = liveValuesRef.current;
+    } = directValues ?? live.values.current ?? { windSpeed: null, temperature: null, soundSpeed: null };
     let value = 0;
     let displayValue = 0;
     let color = '';
@@ -138,67 +172,58 @@ const GaugeChart = forwardRef<GaugeChartRef, GaugeChartProps>(({
     let name = '';
     let unit = '';
     let max = 100;
-    let min = 0;
-    let displayMin = 0;
+    const min = GAUGE_MIN[selectedGauge];
     let hasValue = true;
 
     switch (selectedGauge) {
       case 'windSpeed':
-        hasValue = displayedWindSpeed !== null;
-        value = displayedWindSpeed ?? 0;
-        displayValue = displayedWindSpeed === null ? 0 : convertWindSpeed(displayedWindSpeed, windSpeedUnit);
+        hasValue = displayedWindSpeed !== null && Number.isFinite(displayedWindSpeed);
+        value = displaySpeedMps(displayedWindSpeed) ?? min;
+        displayValue = convertWindSpeed(value, windSpeedUnit);
         color = currentTheme.gaugeColors.windSpeed.color;
         gradient = currentTheme.gaugeColors.windSpeed.gradient;
         name = '風速';
         unit = windSpeedUnit;
-        min = 0;
         max = windSpeedMax;
-        displayMin = convertWindSpeed(0, windSpeedUnit);
         break;
       case 'temperature':
-        hasValue = displayedTemperature !== null;
-        value = displayedTemperature ?? 20;
+        hasValue = displayedTemperature !== null && Number.isFinite(displayedTemperature);
+        value = displayedTemperature ?? min;
         displayValue = displayedTemperature ?? 0;
         color = currentTheme.gaugeColors.temperature.color;
         gradient = currentTheme.gaugeColors.temperature.gradient;
         name = '音仮温度';
         unit = '°C';
-        min = 20;
         max = temperatureMax;
-        displayMin = 20;
         break;
       case 'soundSpeed':
-        hasValue = displayedSoundSpeed !== null;
-        value = displayedSoundSpeed ?? 330;
+        hasValue = displayedSoundSpeed !== null && Number.isFinite(displayedSoundSpeed);
+        value = displayedSoundSpeed ?? min;
         displayValue = displayedSoundSpeed ?? 0;
         color = currentTheme.gaugeColors.soundSpeed.color;
         gradient = currentTheme.gaugeColors.soundSpeed.gradient;
         name = '音速';
         unit = 'm/s';
-        min = 330;
         max = soundSpeedMax;
-        displayMin = 330;
         break;
     }
 
     const accessibleDisplayValue = selectedGauge === 'windSpeed'
-      ? windSpeedUnit === 'cm/s'
-        ? Math.round(displayValue).toString()
-        : displayValue.toFixed(2)
+      ? formatLiveSpeed(value, windSpeedUnit)
       : displayValue.toFixed(1);
     const ariaDescription = hasValue
       ? `${name}ゲージ。現在値は${accessibleDisplayValue} ${unit}です。`
       : `${name}ゲージ。表示できるデータはありません。`;
 
     return {
-      rawValue: value,
+      rawValue: hasValue ? value : min,
       displayValue,
       hasValue,
       name,
       unit,
       min,
       max,
-      displayMin,
+      displayMin: selectedGauge === 'windSpeed' ? convertWindSpeed(min, windSpeedUnit) : min,
       color,
       gradient,
       formattedValue: hasValue ? accessibleDisplayValue : '--',
@@ -206,6 +231,8 @@ const GaugeChart = forwardRef<GaugeChartRef, GaugeChartProps>(({
     };
   }, [
     currentTheme,
+    directValues,
+    live,
     selectedGauge,
     soundSpeedMax,
     temperatureMax,
@@ -215,6 +242,7 @@ const GaugeChart = forwardRef<GaugeChartRef, GaugeChartProps>(({
 
   const getGaugeOption = useCallback(() => {
     const display = getGaugeDisplayState();
+    const text = gaugeText(display);
     const graphicElements: GaugeGraphicElement[] = [
       {
         type: 'text',
@@ -233,7 +261,7 @@ const GaugeChart = forwardRef<GaugeChartRef, GaugeChartProps>(({
     return {
       animationDuration: 50,
       animationDurationUpdate: 0,
-      animationEasing: 'linear',
+      animationEasing: 'linear' as const,
       aria: {
         enabled: true,
         decal: { show: false },
@@ -313,17 +341,9 @@ const GaugeChart = forwardRef<GaugeChartRef, GaugeChartProps>(({
           },
           detail: {
             valueAnimation: false,
-            formatter: () => display.hasValue
-              ? `{value|${display.formattedValue}}\n{unit|${display.unit}}`
-              : '{value|--}',
+            formatter: () => text,
             rich: {
-              value: {
-                fontSize: fontSize.value,
-                fontWeight: 700,
-                color: textColor,
-                lineHeight: fontSize.value,
-                fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif',
-              },
+              ...gaugeReadoutStyles(fontSize.value, textColor),
               unit: {
                 fontSize: Math.max(13, Math.round(containerSize * 0.0475)),
                 fontWeight: 700,
@@ -334,12 +354,7 @@ const GaugeChart = forwardRef<GaugeChartRef, GaugeChartProps>(({
             },
             offsetCenter: ['0%', '-3%'],
           },
-          data: [
-            {
-              value: Math.min(Math.max(display.rawValue, display.min), display.max),
-              name: display.name,
-            }
-          ]
+          data: gaugeData(display),
         }
       ],
       graphic: graphicElements
@@ -351,7 +366,6 @@ const GaugeChart = forwardRef<GaugeChartRef, GaugeChartProps>(({
     getGaugeDisplayState,
     fontSize.axisLabel,
     fontSize.name,
-    fontSize.unit,
     fontSize.value,
     gaugeWidth,
     selectedGauge,
@@ -359,29 +373,46 @@ const GaugeChart = forwardRef<GaugeChartRef, GaugeChartProps>(({
   ]);
 
   useEffect(() => {
-    if (!subscribeDisplaySamples) return undefined;
-    return subscribeDisplaySamples(({ latestSample }) => {
-      liveValuesRef.current = {
+    if (!live.subscribe) return undefined;
+    // React supplies a complete option on mount and layout changes. Only
+    // patch a live instance after its first full update for this subscription.
+    let last: { value: number; description: string; instance: ReturnType<ReactECharts['getEchartsInstance']> } | undefined;
+    return live.subscribe(({ latestSample }) => {
+      live.values.current = {
         windSpeed: latestSample.windSpeed,
-        temperature: latestSample.temperature,
-        soundSpeed: latestSample.soundSpeed,
+        temperature: Number.isFinite(latestSample.temperature) ? latestSample.temperature : null,
+        soundSpeed: Number.isFinite(latestSample.soundSpeed) ? latestSample.soundSpeed : null,
       };
       const selectedValue = selectedGauge === 'windSpeed'
         ? latestSample.windSpeed
         : selectedGauge === 'temperature'
           ? latestSample.temperature
           : latestSample.soundSpeed;
-      if (Object.is(lastImperativeValueRef.current, selectedValue)) return;
-      lastImperativeValueRef.current = selectedValue;
       const instance = chartRef.current?.getEchartsInstance();
       if (!instance || instance.isDisposed()) return;
-      instance.setOption(
-        getGaugeOption() as Parameters<typeof instance.setOption>[0],
-        false,
-        false,
-      );
+      const current = last?.instance === instance ? last : undefined;
+      if (current && Object.is(current.value, selectedValue)) return;
+      const display = getGaugeDisplayState();
+      const description = display.ariaDescription;
+      if (!current) {
+        instance.setOption(getGaugeOption(), false, false);
+      } else {
+        // Preserve sub-digit motion of the arc, including changes that
+        // do not affect either the readout or the accessibility label.
+        const data = gaugeData(display);
+        if (current.description === description) {
+          instance.setOption({ series: [{ data }] }, false, false);
+        } else {
+          const text = gaugeText(display);
+          instance.setOption({
+            aria: { label: { description } },
+            series: [{ data, detail: { formatter: () => text } }],
+          }, false, false);
+        }
+      }
+      last = { value: selectedValue, description, instance };
     });
-  }, [getGaugeOption, selectedGauge, subscribeDisplaySamples]);
+  }, [getGaugeDisplayState, getGaugeOption, selectedGauge, live]);
 
   // オプションをメモ化
   const gaugeOption = useMemo(getGaugeOption, [getGaugeOption]);

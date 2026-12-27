@@ -58,6 +58,12 @@
   height: 100%;
 }
 
+.wind-rose-readout {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 .wind-rose-unit-hit-target {
   position: absolute;
   z-index: 4;
@@ -536,4 +542,11 @@
 
 .dashboard-content.light-theme .wind-rose-pip-error {
   color: #a34f00;
+}
+
+.wind-rose-content > .slide-image-share-action {
+  position: absolute;
+  z-index: 5;
+  inset-inline-end: 0.7rem;
+  inset-block-start: calc(0.7rem + 50px);
 }

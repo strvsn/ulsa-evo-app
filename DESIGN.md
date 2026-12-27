@@ -137,7 +137,7 @@ Use a maximum working width of 1180 px on large screens. Mobile uses a two-colum
 - Minimum touch target: 44 px.
 - Maintain visible focus rings using the accent color.
 - Maintain iOS safe areas and the existing manual upside-down transform contract.
-- Keep Web Bluetooth and Capacitor/iOS UI semantics identical except for platform-required device selection differences.
+- Keep BLE controls consistent across the web and Capacitor/iOS apps except for platform-required device selection differences.
 - Never show simulated sensor values in production UI.
 
 ## 9. Do and do not

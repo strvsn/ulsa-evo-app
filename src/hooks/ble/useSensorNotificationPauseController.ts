@@ -6,6 +6,7 @@ import { validateNotificationStartResult } from './deviceList';
 import type { BLEConnectionState, BLEDataState, SensorFieldReceivedAt } from './types';
 type Setter<T> = Dispatch<SetStateAction<T>>;
 interface SensorNotificationPauseControllerOptions {
+    health: import('./linkHealth').LinkHealth;
     adapterRef: MutableRefObject<IBLEAdapter | null>;
     connectionState: BLEConnectionState;
     connectionSessionRef: MutableRefObject<number>;
@@ -21,15 +22,17 @@ interface SensorNotificationPauseControllerOptions {
     setSensorData: Setter<SensorData | null>;
     setSensorFieldReceivedAt: Setter<SensorFieldReceivedAt>;
 }
-export const useSensorNotificationPauseController = ({ adapterRef, connectionState, connectionSessionRef, pausedRef, transitionRef, cancelPendingSensorUiUpdate, lastSensorDataAtRef, handleSensorData, handleSensorStatus, setDataState, setError, setLastSensorDataAt, setSensorData, setSensorFieldReceivedAt, }: SensorNotificationPauseControllerOptions) => useCallback((paused: boolean): Promise<void> => {
+export const useSensorNotificationPauseController = ({ health, adapterRef, connectionState, connectionSessionRef, pausedRef, transitionRef, cancelPendingSensorUiUpdate, lastSensorDataAtRef, handleSensorData, handleSensorStatus, setDataState, setError, setLastSensorDataAt, setSensorData, setSensorFieldReceivedAt, }: SensorNotificationPauseControllerOptions) => useCallback((paused: boolean): Promise<void> => {
+    const connectionSession = connectionSessionRef.current;
+    const isCurrentSession = () => connectionSessionRef.current === connectionSession;
     const transition = async () => {
         const adapter = adapterRef.current;
-        if (!adapter || connectionState !== 'connected' || pausedRef.current === paused)
+        if (!isCurrentSession() || !adapter || connectionState !== 'connected' || pausedRef.current === paused)
             return;
-        const connectionSession = connectionSessionRef.current;
-        const isCurrentSession = () => connectionSessionRef.current === connectionSession;
         if (paused) {
             pausedRef.current = true;
+            health.resumeFailed = false;
+            health.record('画面非表示のため通知を一時停止');
             cancelPendingSensorUiUpdate();
             await adapter.stopSensorNotifications();
             if (!isCurrentSession())
@@ -42,6 +45,8 @@ export const useSensorNotificationPauseController = ({ adapterRef, connectionSta
             return;
         }
         try {
+            const retry = health.resumeFailed;
+            health.begin();
             const result = await adapter.startSensorNotifications((event) => { if (isCurrentSession())
                 handleSensorData(event); }, (status) => { if (isCurrentSession())
                 handleSensorStatus(status); });
@@ -49,12 +54,17 @@ export const useSensorNotificationPauseController = ({ adapterRef, connectionSta
             if (!isCurrentSession())
                 return;
             pausedRef.current = false;
-            setDataState('waiting');
+            health.record('計測通知を再設定しました');
+            if (retry)
+                setError(null);
+            setDataState(lastSensorDataAtRef.current === null ? 'waiting' : 'live');
         }
         catch (error) {
             if (!isCurrentSession())
                 return;
             pausedRef.current = true;
+            health.resumeFailed = true;
+            health.record('通知の再開に失敗');
             setDataState('waiting');
             setError(normalizeBleUserMessage(error instanceof Error ? error.message : '') ||
                 '計測データの受信を再開できませんでした。再接続してください');
@@ -65,7 +75,7 @@ export const useSensorNotificationPauseController = ({ adapterRef, connectionSta
     transitionRef.current = queued.catch(() => undefined);
     return queued;
 }, [
-    adapterRef, cancelPendingSensorUiUpdate, connectionSessionRef, connectionState,
+    health, adapterRef, cancelPendingSensorUiUpdate, connectionSessionRef, connectionState,
     handleSensorData, handleSensorStatus, lastSensorDataAtRef, pausedRef, setDataState,
     setError, setLastSensorDataAt, setSensorData,
     setSensorFieldReceivedAt, transitionRef

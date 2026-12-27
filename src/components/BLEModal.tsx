@@ -1,3 +1,4 @@
+import { unavailableBrowserHelp } from '../services/ble/platformDetector';
 import React from 'react';
 import {
   IonModal,
@@ -33,10 +34,12 @@ import './BLEModal.css';
 
 const BLEModal: React.FC<BLEModalProps> = ({
   isOpen,
+  connectionDetails,
   onDismiss,
   connectionState,
   dataState,
   connectedDevice,
+  productSerial,
   availableDevices,
   identifyingDeviceId = null,
   error,
@@ -56,8 +59,9 @@ const BLEModal: React.FC<BLEModalProps> = ({
   const isScanning = connectionState === 'scanning';
   const isConnecting = connectionState === 'connecting';
   const isConnected = connectionState === 'connected';
+  const isDisconnectUncertain = connectionState === 'uncertain';
   const isContinuingNativeSearch = isContinuousNativeScanActive && !isConnected;
-  const isBusy = isScanning || isConnecting;
+  const isBusy = isScanning || isConnecting || isDisconnectUncertain;
   const isNativeDeviceListScan = platformInfo?.adapterType === 'Capacitor';
   const canIdentifyDevice = identifyingDeviceId === null && !isConnecting;
   const canSelectDetectedDevice = !isConnecting && (!isScanning || isNativeDeviceListScan);
@@ -80,7 +84,9 @@ const BLEModal: React.FC<BLEModalProps> = ({
     return (
       <IonModal
         isOpen={false}
-        onDidDismiss={onDismiss}
+        onWillDismiss={(event) => {
+          if (['backdrop', 'gesture', 'cancel'].includes(event.detail.role ?? '')) onDismiss();
+        }}
         animated={false}
         className={modalClassName}
         style={modalStyle}
@@ -91,7 +97,9 @@ const BLEModal: React.FC<BLEModalProps> = ({
   return (
     <IonModal
       isOpen={isOpen}
-      onDidDismiss={onDismiss}
+      onWillDismiss={(event) => {
+        if (['backdrop', 'gesture', 'cancel'].includes(event.detail.role ?? '')) onDismiss();
+      }}
       animated={false}
       className={modalClassName}
       style={modalStyle}
@@ -113,6 +121,7 @@ const BLEModal: React.FC<BLEModalProps> = ({
         </IonHeader>
 
         <IonContent className="ble-modal-content">
+          {connectionDetails}
         {/* 状態表示 */}
         <div
           className="ble-status-section"
@@ -132,16 +141,18 @@ const BLEModal: React.FC<BLEModalProps> = ({
         </div>
 
         {/* エラー表示 */}
-        {!isSupported && (
+        {!isSupported && platformInfo?.adapterType === 'none' && (
           <IonCard color="danger" role="alert">
             <IonCardContent className="ble-error-card">
               <TriangleAlert className="ulsa-icon" size={19} strokeWidth={1.8} aria-hidden="true" />
-              <span>このブラウザ/デバイスではBLEがサポートされていません</span>
+              <span>{platformInfo.secureContext === false
+                ? '本体への接続にはHTTPSが必要です。公式のアプリページを開いてください。'
+                : unavailableBrowserHelp()}</span>
             </IonCardContent>
           </IonCard>
         )}
 
-        {error && !(isContinuingNativeSearch && error === ULSA_DEVICE_NOT_FOUND_ERROR) && (
+        {error && platformInfo?.adapterType !== 'none' && !(isContinuingNativeSearch && error === ULSA_DEVICE_NOT_FOUND_ERROR) && (
           <IonCard color="warning" role="alert">
             <IonCardContent className="ble-error-card">
               <TriangleAlert className="ulsa-icon" size={19} strokeWidth={1.8} aria-hidden="true" />
@@ -157,10 +168,21 @@ const BLEModal: React.FC<BLEModalProps> = ({
           </IonCard>
         )}
 
+        {isDisconnectUncertain && (
+          <IonCard color="warning" role="alert">
+            <IonCardContent className="ble-error-card">
+              <TriangleAlert className="ulsa-icon" size={19} strokeWidth={1.8} aria-hidden="true" />
+              <span>BLEの切断を確認できません。新しい接続は開始せず、切断を再試行してください。</span>
+              <IonicControlButton controlSize="M44" controlVariant="secondary" tone="warning"
+                onClick={onDisconnect}>切断を再試行</IonicControlButton>
+            </IonCardContent>
+          </IonCard>
+        )}
+
         {/* 接続済みデバイス情報 */}
         {isConnected && connectedDevice && (
           <>
-            <ConnectedDeviceCard device={connectedDevice} />
+            <ConnectedDeviceCard webBluetooth={platformInfo?.adapterType === 'WebBluetooth'} device={connectedDevice} productSerial={productSerial} />
 
             {/* アクションボタン */}
             <div className="ble-action-buttons">
@@ -184,7 +206,7 @@ const BLEModal: React.FC<BLEModalProps> = ({
                   : 'ボタンを押すと、デバイスを検索します。検出後、接続するULSAを一覧から選択してください'}
             </p>
             {availableDevices.length > 0 && (
-              <AvailableDevicesCard
+              <AvailableDevicesCard webBluetooth={platformInfo?.adapterType === 'WebBluetooth'}
                 devices={availableDevices}
                 canSelectDevice={canSelectDetectedDevice}
                 canIdentifyDevice={canIdentifyDevice}

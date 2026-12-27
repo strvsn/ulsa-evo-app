@@ -7,7 +7,6 @@
 
 .main-swiper {
   width: 100%;
-  padding: 0 var(--swiper-padding);
   min-height: var(--swiper-min-height);
 }
 
@@ -34,7 +33,6 @@
 
 /* ゲージ表示 */
 .gauge-card-main {
-  margin: 0 1rem;
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.15);
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -293,11 +291,6 @@
   background: white;
 }
 
-/* 計測値表示（固定） */
-.metrics-fixed {
-  padding: 0 0 1rem 0;
-}
-
 /* メトリクスグリッド */
 .metrics-grid {
   display: grid;
@@ -305,7 +298,6 @@
   grid-auto-rows: auto;
   gap: 0.75rem;
   padding: 0;
-  margin: 0 var(--section-margin);
 }
 
 .metric-card {
@@ -416,7 +408,6 @@
 
 /* チャートカード（スライド用） */
 .chart-card-slide {
-  margin: 0 1rem;
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.15);
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -538,25 +529,40 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
-/* 元のチャートカードスタイル（削除） */
-.chart-card {
-  display: none;
-}
-
-.chart-header {
-  display: none;
-}
-
-.chart-title {
-  display: none;
-}
-
-.chart-container {
-  display: none;
-}
-
 /* 長押し画像共有の対象領域 */
 .slide-image-share-target {
   -webkit-touch-callout: none;
   user-select: none;
+}
+
+.gauge-control-bar > .slide-image-share-action {
+  grid-template-columns: 1fr;
+  place-items: center;
+  padding: 0;
+  gap: 0;
+}
+
+.gauge-control-bar:has(.slide-image-share-action) {
+  grid-template-columns: 44px minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+}
+.gauge-control-bar.single:has(.slide-image-share-action) {
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+.chart-navigation-row:has(.slide-image-share-action) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.chart-navigation-row:has(.slide-image-share-action) .chart-segment {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.chart-navigation-row .slide-image-share-action { flex: 0 0 44px; }
+
+.chart-navigation-row:has(.slide-image-share-action) .chart-segment ion-segment-button {
+  min-inline-size: 44px;
+  --padding-start: 1px;
+  --padding-end: 1px;
 }

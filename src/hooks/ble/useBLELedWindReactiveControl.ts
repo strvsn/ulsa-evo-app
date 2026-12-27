@@ -1,3 +1,4 @@
+import { isLEDWindReactiveOperationComplete } from '../../services/ble/ledWindReactive';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { IBLEAdapter } from '../../services/ble';
 import type { LEDWindReactiveConfig, LEDWindReactiveStatus } from '../../types/ble';
@@ -65,6 +66,11 @@ export const useBLELedWindReactiveControl = ({
         if (status.result !== 'ok') {
           pendingConfigRef.current = null;
           setError(`LED風速連動設定が完了しませんでした: ${status.result}`);
+          return;
+        }
+        if (!isLEDWindReactiveOperationComplete(status, nextConfig)) {
+          pendingConfigRef.current = null;
+          setError('LEDの風速連動設定が指定と異なります。本体の設定を確認してください。');
           return;
         }
       }

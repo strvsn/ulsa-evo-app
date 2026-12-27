@@ -2,7 +2,7 @@
 
 ## 日本語
 
-ULSA EVO超音波風速計のWeb Bluetooth／Capacitor iOSコンパニオンアプリの、承認済みオープンソース公開スナップショットです。
+ULSA EVO超音波風速計用のEVO APP（Web版・iOS版）の公開ソースコードです。
 
 このリポジトリには正式なアプリversionごとに1つの承認済みsource snapshotを収録します。ライブの開発リポジトリではなく、privateな開発履歴、App Storeのcredential、署名資産、TestFlight自動化、firmware binary、R2 catalogの内容、配信credentialは含みません。
 

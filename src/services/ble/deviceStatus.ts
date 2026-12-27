@@ -41,3 +41,14 @@ export const describeDeviceStatus = (
   if (((data.statusFlags ?? 0) & 0x80) === 0) return null;
   return '計測値無効';
 };
+
+/** Keep the native two-line label within the existing PiP status area. */
+export const windPipMeasurementNotice = (data: Parameters<typeof describeDeviceStatus>[0]): string | undefined => {
+  if (!data || !isSupportedDeviceStatusProtocol(data.statusProtocolVersion)) return undefined;
+  const cause = describeDeviceStatus(data);
+  if (data.sensorStatus === 1) return cause ?? undefined;
+  if (!cause) return 'データ待ち';
+  if (cause === '計測値無効' || cause === '測定値無効') return '計測無効';
+  const shortCause = data.activeCause === 7 ? '起動時の機器異常' : cause;
+  return '計測無効\n' + shortCause;
+};

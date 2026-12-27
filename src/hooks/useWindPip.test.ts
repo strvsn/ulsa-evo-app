@@ -28,6 +28,10 @@ vi.mock('../services/nativeWindPip', () => ({
 }));
 
 import { useWindPip } from './useWindPip';
+import { useSensorData } from './useSensorData';
+import type { DisplaySampleListener } from './ble/types';
+import { createEmptySensorData } from '../services/ble/sensorDataDefaults';
+import { resolveWindRoseDataFreshness } from '../components/charts/windRoseDataFreshness';
 
 type WindPipTestOptions = Parameters<typeof useWindPip>[0];
 
@@ -59,6 +63,114 @@ describe('useWindPip', () => {
     nativeWindPipMock.update.mockResolvedValue({ supported: true, possible: true, active: false, phase: 'ready' });
     nativeWindPipMock.start.mockResolvedValue({ supported: true, possible: true, active: false, phase: 'starting' });
     nativeWindPipMock.stop.mockResolvedValue({ supported: true, possible: true, active: false, phase: 'ready' });
+  });
+
+  it('sends individual receipt times without renewing silent fields from the wind timestamp', async () => {
+    const telemetryReceivedAt = { temperature: 123_401, soundSpeed: 120_556, headingSpeed: 123_402 };
+    const initialProps: WindPipTestOptions = { ...baseOptions, telemetryReceivedAt };
+    const { result, rerender } = renderHook((options: WindPipTestOptions) => useWindPip(options), { initialProps });
+    await waitFor(() => expect(result.current.canStart).toBe(true));
+    await act(async () => result.current.toggle());
+    expect(nativeWindPipMock.start).toHaveBeenCalledWith(expect.objectContaining({
+      capturedAtMs: 123_456, temperatureReceivedAtMs: 123_401,
+      soundSpeedReceivedAtMs: 120_556, headingSpeedReceivedAtMs: 123_402,
+    }));
+    const updates = nativeWindPipMock.update.mock.calls.length;
+    rerender({ ...initialProps, telemetryReceivedAt: { ...telemetryReceivedAt } });
+    expect(nativeWindPipMock.update).toHaveBeenCalledTimes(updates);
+    rerender({ ...initialProps, sampleTimestampMs: 123_500,
+      telemetryReceivedAt: { ...telemetryReceivedAt, headingSpeed: 123_499 } });
+    expect(nativeWindPipMock.update).toHaveBeenLastCalledWith(expect.objectContaining({
+      capturedAtMs: 123_500, temperatureReceivedAtMs: 123_401,
+      soundSpeedReceivedAtMs: 120_556, headingSpeedReceivedAtMs: 123_499,
+    }));
+    rerender({ ...initialProps, isConnected: false });
+    expect(nativeWindPipMock.update.mock.lastCall?.[0]).not.toHaveProperty('headingSpeedReceivedAtMs');
+  });
+
+  it('renews a constant PiP stream only from real vector times without rendering React again', async () => {
+    let receive!: DisplaySampleListener;
+    let subscriptions = 0;
+    const subscribeDisplaySamples = (listener: DisplaySampleListener) => {
+      subscriptions++;
+      receive = listener;
+      return vi.fn();
+    };
+    let renders = 0;
+    const start = Date.now();
+    const send = (offset: number, directionAt = offset, speedAt = offset) => act(() => {
+      const at = start + offset;
+      receive({
+        latestSample: { ...createEmptySensorData(), timestamp: at, windSpeed: 2.5, windDirection: 123,
+          temperature: 24.61, soundSpeed: 346.8, headingSpeed: -0.42 },
+        standardFieldReceivedAt: { windSpeed: start + speedAt, windDirection: start + directionAt, temperature: at },
+        telemetryReceivedAt: { temperature: at, soundSpeed: at - 200, headingSpeed: at - 100 },
+        lastStandardReceivedAt: at,
+      });
+    });
+    const view = renderHook(() => {
+      renders++;
+      const sensor = useSensorData({
+        dataSource: 'live', lineChartRef: { current: null }, subscribeDisplaySamples,
+        subscribeTimelineSamples: () => () => undefined,
+      });
+      const display = sensor.displayUpdateRef.current;
+      const freshness = resolveWindRoseDataFreshness({
+        isConnected: true, windSpeedReceivedAt: display?.standardFieldReceivedAt.windSpeed,
+        windDirectionReceivedAt: display?.standardFieldReceivedAt.windDirection,
+      });
+      return useWindPip({ ...baseOptions, ...freshness, ...sensor.values,
+        windDirection: sensor.values.windDirectionContinuous,
+        directionAvailable: sensor.values.windDirection !== null,
+        telemetryReceivedAt: display?.telemetryReceivedAt,
+        subscribeUnchangedDisplay: sensor.subscribeUnchangedDisplay,
+      });
+    });
+    send(0);
+    await waitFor(() => expect(view.result.current.canStart).toBe(true));
+    send(1000);
+    expect(nativeWindPipMock.update).not.toHaveBeenCalled();
+    act(() => nativeWindPipMock.stateListener?.({ supported: true, active: true, possible: true, phase: 'active' }));
+    const initialRenders = renders;
+    const initialSends = nativeWindPipMock.update.mock.calls.length;
+    for (let i = 1; i <= 40; i++) send(1000 + i * 100);
+    expect(renders).toBe(initialRenders);
+    expect(subscriptions).toBe(1);
+    expect(nativeWindPipMock.update).toHaveBeenCalledTimes(initialSends + 4);
+    expect(nativeWindPipMock.update).toHaveBeenLastCalledWith(expect.objectContaining({
+      capturedAtMs: start + 5000, temperatureReceivedAtMs: start + 5000,
+      soundSpeedReceivedAtMs: start + 4800, headingSpeedReceivedAtMs: start + 4900,
+    }));
+    send(6000, 5000);
+    send(7000, 7000, 5000);
+    expect(nativeWindPipMock.update).toHaveBeenCalledTimes(initialSends + 4);
+    act(() => nativeWindPipMock.stateListener?.({ supported: true, active: false, possible: true, phase: 'ready' }));
+    send(8000);
+    expect(nativeWindPipMock.update).toHaveBeenCalledTimes(initialSends + 4);
+  });
+
+  it('preserves measured values but reports invalid or advisory status without advancing the wind clock', async () => {
+    const { result, rerender } = renderHook((props: WindPipTestOptions) => useWindPip(props), { initialProps: baseOptions });
+    await waitFor(() => expect(result.current.canStart).toBe(true));
+    await act(async () => result.current.toggle());
+    for (const measurementNotice of ['計測無効\n上限風速', '低温警告', 'データ待ち']) {
+      rerender({ ...baseOptions, measurementNotice });
+      expect(nativeWindPipMock.update).toHaveBeenLastCalledWith(expect.objectContaining({
+        measurementNotice, windSpeedMps: 2.5, windDirectionDegrees: 123,
+        temperatureCelsius: 24.6, capturedAtMs: 123_456, dataState: 'live',
+      }));
+    }
+    rerender({ ...baseOptions, measurementNotice: '低温警告', dataState: 'stale' });
+    expect(nativeWindPipMock.update.mock.lastCall?.[0].measurementNotice).toBeUndefined();
+  });
+
+  it('keeps zero wind LIVE and preserves the received direction for the native display-only mask', async () => {
+    const { result } = renderHook(() => useWindPip({ ...baseOptions, windSpeed: 0 }));
+    await waitFor(() => expect(result.current.canStart).toBe(true));
+    await act(async () => result.current.toggle());
+    expect(nativeWindPipMock.start).toHaveBeenCalledWith(expect.objectContaining({
+      windSpeedMps: 0, windDirectionDegrees: 123, dataState: 'live',
+    }));
   });
 
   it('enables explicit start only for a fresh connected measurement', async () => {

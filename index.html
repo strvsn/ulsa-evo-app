@@ -43,8 +43,22 @@
         padding: 0 !important;
         overflow-x: hidden;
       }
+      .startup-guide {
+        color: white; text-align: center; font: 16px system-ui;
+        display: grid; place-content: center; height: 100%; padding: 0 16px;
+        animation: startup-delay 1.5s step-end;
+      }
+      .startup-guide p { font-size: 14px; }
+      .startup-guide a { color: inherit; line-height: 44px; }
+      @keyframes startup-delay { from { visibility: hidden; } to { visibility: visible; } }
     </style>
-    <div id="root"></div>
+    <div id="root">
+      <div class="startup-guide" role="status">
+        <strong>EVO APP を起動しています</strong>
+        <p>起動しない場合は通信環境を確認してください。</p>
+        <a href="/">再読み込み</a>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

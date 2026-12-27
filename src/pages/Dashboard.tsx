@@ -1,12 +1,15 @@
 import { IonContent, IonPage } from '@ionic/react';
-import { lazy, Suspense, useCallback, useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, FlipVertical2, Menu, } from 'lucide-react';
+import type { SettingsCategory } from '../components/ble-settings/types';
+import { UsbConnectionCard } from './dashboard/UsbConnectionCard';
+import { useUsb } from '../hooks/useUsb';
 import { useBLE } from '../hooks/useBLE';
+import { windPipMeasurementNotice } from '../services/ble/deviceStatus';
 import { useLogRecording } from '../hooks/logging/useLogRecording';
-import type { SensorDataSource } from '../hooks/useSensorData';
-import StatusCard from '../components/StatusCard';
 import MetricsGrid from '../components/MetricsGrid';
-import { DEFAULT_LANDING_PAGE_URL } from '../config/appInformation';
+import { HeaderBrand } from './dashboard/HeaderBrand';
+import { InputMode } from '../components/controls/inputMode';
 import { LogRecordingCard } from '../components/LogRecordingCard';
 import MemoryMonitor from '../components/MemoryMonitor';
 import InitialFirmwareSetupEntry from '../components/InitialFirmwareSetupEntry';
@@ -17,7 +20,7 @@ import { resolveWindRoseThemeVariant } from '../components/charts/windRoseTheme'
 import { type GaugeType, type ChartType, type TimeScale, type GaugeChartRef, type LineChartRef, type ChartScaleMode } from '../components/charts';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import type { Swiper as SwiperType } from 'swiper';
-import { DEFAULT_ULSA_THEME_INDEX, getUlsaThemeIdFromIndex, getUlsaThemeIndex, isUlsaThemeIndex, persistUlsaThemePreference, readUlsaThemePreference, themes, } from '../constants/themes';
+import { DEFAULT_ULSA_THEME_ID, getUlsaThemeIdFromIndex, getUlsaThemeIndex, isUlsaThemeIndex, persistUlsaThemePreference, readUlsaThemePreference, themes, } from '../constants/themes';
 import { getNextWindSpeedUnit, readWindSpeedUnitPreference, storeWindSpeedUnitPreference, type WindSpeedUnit, } from '../utils/windSpeedConverter';
 import { shouldRenderMemoryMonitor } from './dashboardVisibility';
 import { useDashboardOrientationFlip } from './dashboard/useDashboardOrientationFlip';
@@ -25,30 +28,46 @@ import { useNativeScreenMetrics } from './dashboard/useNativeScreenMetrics';
 import { useSettingsDrawerSwipe } from './dashboard/useSettingsDrawerSwipe';
 import { useThemeBackgroundSync } from './dashboard/useThemeBackgroundSync';
 import { useBleConnectionModal } from './dashboard/useBleConnectionModal';
+import { useDashboardNfc } from './dashboard/useDashboardNfc';
+import { useCardRecordingState } from './dashboard/cardRecordingState';
+import { DashboardConnectionDetails, DashboardConnectionStatus } from './dashboard/DashboardConnectionStatus';
+import { DashboardUpdateNotices } from './dashboard/DashboardUpdateNotices';
+import { useConnectedFirmwareNotices } from '../hooks/useFirmwareUpdateNotices';
 import { useBLEBackgroundNotificationPolicy } from './dashboard/useBLEBackgroundNotificationPolicy';
 import { updateCarouselAutoHeight } from './dashboard/swiperRuntime';
 import { recordPerfEvent } from '../utils/renderPerfDiagnostics';
 import { getNextChartScaleMode } from './dashboard/chartScaleCycle';
 import { moveDashboardCarousel } from './dashboard/dashboardCarouselNavigation';
-import { CHART_SLIDE_INDEX, GAUGE_SLIDE_INDEX, NOOP_DISPLAY_SUBSCRIPTION, NOOP_SENSOR_NOTIFICATION_TRANSITION, NOOP_TIMELINE_SUBSCRIPTION, SensorDataBoundary, WIND_ROSE_SLIDE_INDEX } from './dashboard/dashboardSensorBoundary';
-import { DASHBOARD_SWIPER_A11Y, DASHBOARD_SWIPER_KEYBOARD, DASHBOARD_SWIPER_MODULES } from './dashboard/dashboardSwiperOptions';
+import { CHART_SLIDE_INDEX, GAUGE_SLIDE_INDEX, NOOP_DISPLAY_SUBSCRIPTION, NOOP_SENSOR_NOTIFICATION_TRANSITION, NOOP_TIMELINE_SUBSCRIPTION, resolveDashboardDataSource, SensorDataBoundary, WIND_ROSE_SLIDE_INDEX } from './dashboard/dashboardSensorBoundary';
+import { DASHBOARD_SWIPER_A11Y, DASHBOARD_SWIPER_KEYBOARD, DASHBOARD_SWIPER_MODULES, useCarouselSpeed } from './dashboard/dashboardSwiperOptions';
 import 'swiper/css';
 import 'swiper/css/pagination';
 import 'swiper/css/navigation';
 import './Dashboard.css';
-const BLEModal = lazy(() => import('../components/BLEModal'));
-const BLESettingsDrawerBridge = lazy(() => import('../components/BLESettingsDrawerBridge'));
+import { useDebugTelemetry } from './dashboard/useDebugTelemetry';
+import { reportPreferenceWrite } from '../utils/preferenceNotice';
+import { PreferenceNotice } from './dashboard/PreferenceNotice';
+import { recoverablePanel } from './dashboard/PanelRecovery';
+const BLEModal = recoverablePanel('接続画面', () => import('../components/BLEModal'));
+const BLESettingsDrawerBridge = recoverablePanel('設定', () => import('../components/BLESettingsDrawerBridge'));
 const Dashboard: React.FC = () => {
     recordPerfEvent('Dashboard.render');
     useNativeScreenMetrics();
+    const [setupVisible, setSetupVisible] = useState(true);
     const [showSettingsDrawer, setShowSettingsDrawer] = useState(false);
+    const [settingsEntry, setSettingsEntry] = useState<'overview' | 'nfc' | 'firmware'>('overview');
+    const returnToNfc = useCallback(() => {
+        setSettingsEntry('nfc');
+        setShowSettingsDrawer(true);
+    }, []);
     const [windPipActivityActive, setWindPipActivityActive] = useState(false);
-    const ble = useBLE({ diagnosticsActive: showSettingsDrawer,
+    const [category, setCategory] = useState<SettingsCategory>('overview');
+    const ble = useBLE({ diagnosticsActive: showSettingsDrawer, diagnosticPage: showSettingsDrawer ? category : undefined,
         backgroundSensorDisplayActive: windPipActivityActive });
     const bleConnectionState = ble.connectionState;
     const scanAndConnect = ble.scanAndConnect;
     const setCardLoggingOnDevice = ble.setCardLogging;
-    const { bleModalPresented, showBLEModal, isContinuousNativeScanActive, handleBLEModalDismiss, handleBleScanAndConnect, handleConnectToBleDevice, handleStatusCardClick, } = useBleConnectionModal({
+    const { bleModalPresented, showBLEModal, isContinuousNativeScanActive, handleBLEModalDismiss, handleBleScanAndConnect, handleConnectToBleDevice, handleStatusCardClick, openConnectionDetails, handleOpenFromNfc, } = useBleConnectionModal({
         connectionState: bleConnectionState,
         availableDevices: ble.availableDevices,
         error: ble.error,
@@ -56,33 +75,45 @@ const Dashboard: React.FC = () => {
         scanAndConnect,
         cancelScan: ble.cancelScan,
         connectToDevice: ble.connectToDevice,
+        onReturnToNfc: returnToNfc,
     });
+    const firmwareNotices = useConnectedFirmwareNotices(ble);
     const commitSettingsDrawerClose = useCallback(() => {
         setShowSettingsDrawer(false);
+        setCategory('overview');
+        setSettingsEntry('overview');
     }, []);
     const gaugeChartRef = useRef<GaugeChartRef>(null);
     const lineChartRef = useRef<LineChartRef>(null);
-    const dataSource: SensorDataSource = ble.connectionState === 'connected'
-        ? ble.dataState === 'live'
-            ? 'live'
-            : ble.dataState === 'stale'
-                ? 'stale'
-                : 'empty'
-        : 'empty';
+    const usb = useUsb(bleConnectionState === 'disconnected' && !showBLEModal && !ble.recoveryPending);
+    const connectionState = usb.active ? usb.connected ? 'connected' : 'connecting' : ble.connectionState;
+    const dataState = usb.active ? usb.phase === 'live' ? 'live' : usb.phase === 'stale' ? 'stale' : 'waiting' : ble.dataState;
+    const dataSource = resolveDashboardDataSource(connectionState, dataState);
+    const subscribeDisplay = usb.active ? usb.subscribeDisplaySamples : ble.subscribeDisplaySamples;
+    const subscribeTimeline = usb.active ? usb.subscribeTimelineSamples : ble.subscribeTimelineSamples;
     const [selectedChart, setSelectedChart] = useState<ChartType>('windSpeed');
     const [selectedGauge, setSelectedGauge] = useState<GaugeType>('windSpeed');
     const [windSpeedUnit, setWindSpeedUnit] = useState<WindSpeedUnit>(readWindSpeedUnitPreference);
+    const carouselSpeed = useCarouselSpeed();
     const [swiperInstance, setSwiperInstance] = useState<SwiperType | null>(null);
     const [activeIndex, setActiveIndex] = useState(WIND_ROSE_SLIDE_INDEX);
     const [chartScaleMode, setChartScaleMode] = useState<ChartScaleMode>('fixed');
     const [timeScale, setTimeScale] = useState<TimeScale>('1m');
-    const [currentThemeId, setCurrentThemeId] = useState(() => (typeof window === 'undefined'
-        ? getUlsaThemeIdFromIndex(DEFAULT_ULSA_THEME_INDEX) ?? 'slate'
-        : readUlsaThemePreference(window.localStorage)));
+    const [currentThemeId, setCurrentThemeId] = useState(() => {
+        try {
+            return readUlsaThemePreference(window.localStorage);
+        }
+        catch {
+            return DEFAULT_ULSA_THEME_ID;
+        }
+    });
     const currentTheme = getUlsaThemeIndex(currentThemeId);
     const showMemoryMonitor = import.meta.env.VITE_MEMORY_DEBUG === '1';
     const activeIndexRef = useRef(activeIndex);
     const { flipButtonLabel, isUpsideDown, toggleFlip, compassScreenRotationDegrees, swiperTouchRatio, } = useDashboardOrientationFlip(swiperInstance);
+    const inputMode = useMemo(() => ({
+        flipped: isUpsideDown, light: !!themes[currentTheme].isLight,
+    }), [currentTheme, isUpsideDown]);
     const moveCarousel = (offset: -1 | 1) => moveDashboardCarousel(swiperInstance, offset);
     useThemeBackgroundSync({
         gradient: themes[currentTheme].gradient,
@@ -98,8 +129,11 @@ const Dashboard: React.FC = () => {
         setCurrentThemeId(themeId);
         try {
             persistUlsaThemePreference(window.localStorage, themeId);
+            reportPreferenceWrite('theme', true);
         }
-        catch { /* Optional cleanup may already have completed. */ }
+        catch {
+            reportPreferenceWrite('theme', false);
+        }
     }, []);
     useEffect(() => {
         activeIndexRef.current = activeIndex;
@@ -130,57 +164,23 @@ const Dashboard: React.FC = () => {
     useEffect(() => {
         setChartScaleMode('fixed');
     }, [selectedChart]);
-    const cardAvailable = ble.cardLogDetailStatus?.cardAvailable
-        ?? ble.cardLogControlStatus?.cardAvailable
-        ?? (ble.cardStatus ? ble.cardStatus.cardState === 3 || ble.cardStatus.cardState === 4 : false);
-    const cardLoggingActive = ble.cardLogDetailStatus?.loggingEnabled
-        ?? ble.cardLogControlStatus?.loggingEnabled
-        ?? (ble.cardStatus ? ble.cardStatus.cardState === 4 : false);
-    const cardStopReasonCode = ble.cardLogDetailStatus?.stopReasonCode
-        ?? ble.cardLogControlStatus?.stopReasonCode;
-    const cardLogErrorActive = [2, 3, 4, 6, 7].includes(cardStopReasonCode ?? -1);
-    const cardStartOutsideI2c = ble.deviceModeStatus?.mode === 'command' ||
-        ble.deviceModeStatus?.mode === 'uartBridge';
-    const cardActivityNotice = ble.cardLogDetailStatus?.recovering ? '復旧中'
-        : ble.cardLogDetailStatus?.inputPaused ? '計測待機'
-            : ble.cardLogDetailStatus?.recordingRequested === false && ble.cardLogDetailStatus?.quiescent === false
-                ? '停止処理中' : !cardLoggingActive && cardStartOutsideI2c ? 'I2C計測へ戻す' : undefined;
-    const cardLogButtonDisabled = ble.connectionState !== 'connected' ||
-        ble.cardLogControlBusy ||
-        ble.cardLogControlSupported !== true ||
-        (!cardLoggingActive && (cardStartOutsideI2c || (!cardAvailable && !cardLogErrorActive)));
-    const cardLogButtonTitle = ble.connectionState !== 'connected'
-        ? 'BLE接続後にカードログを操作できます'
-        : ble.cardLogControlBusy
-            ? 'カードログ操作中'
-            : ble.cardLogControlSupported === false
-                ? 'このESP32 firmwareはカードログ制御に対応していません'
-                : ble.cardLogControlSupported !== true
-                    ? 'カードログ制御状態を取得中'
-                    : cardLoggingActive
-                        ? 'カードログ記録を停止'
-                        : cardStartOutsideI2c
-                            ? 'カードログを開始するには本体をI2C計測モードに戻してください'
-                            : cardLogErrorActive
-                                ? 'カードログ記録を再試行'
-                                : !cardAvailable
-                                    ? 'カードが検出されていません'
-                                    : 'カードログ記録を開始';
+    const { card, hasConnected, cardKnownStopped } = useCardRecordingState(ble);
     const logRecording = useLogRecording({
-        connectionState: ble.connectionState,
-        subscribeTimelineSamples: ble.subscribeTimelineSamples ?? NOOP_TIMELINE_SUBSCRIPTION,
-        cardLoggingActive,
-        cardAvailable,
-        cardLogErrorActive,
-        cardActivityNotice,
-        cardStopReasonCode,
+        capabilitiesStatus: ble.capabilitiesStatus,
+        deviceId: usb.active ? usb.deviceId : ble.connectedDevice?.deviceId,
+        usbRate: usb.active ? usb.sample?.hz ?? 0 : undefined,
+        connectionState,
+        windUnavailable: dataState !== 'live' || (!usb.active && ble.linkStatus?.missing.includes('windSpeed')),
+        cardUnknown: !usb.active && hasConnected && !cardKnownStopped && !ble.cardLogDetailStatus && !ble.cardLogControlStatus && !ble.cardStatus,
+        subscribeTimelineSamples: subscribeTimeline ?? NOOP_TIMELINE_SUBSCRIPTION,
+        ...card,
         cardLogOperationBusy: ble.cardLogControlBusy,
-        cardLogButtonDisabled,
-        cardLogButtonTitle,
         setCardLoggingOnDevice,
     });
-    const cardPipLogStatus = logRecording.recordingDestinations.find(({ destination }) => destination === 'card');
-    const appPipLogStatus = logRecording.recordingDestinations.find(({ destination }) => destination === 'browser');
+    const nfc = useDashboardNfc(ble, handleBLEModalDismiss, logRecording.browserLogStatus.active, usb.active);
+    useDebugTelemetry(ble, logRecording.browserLogStatus);
+    const cardPipLogStatus = logRecording.recordingDestinations.find(item => item.destination === 'card');
+    const appPipLogStatus = logRecording.recordingDestinations.find(item => item.destination === 'browser');
     const handleWindPipActivityChange = useCallback((active: boolean) => {
         setWindPipActivityActive(active);
     }, []);
@@ -192,7 +192,7 @@ const Dashboard: React.FC = () => {
         Boolean(ble.stm32UpdateControlStatus?.portalActive || ble.stm32UpdateControlStatus?.updating);
     useBLEBackgroundNotificationPolicy({
         connectionState: ble.connectionState,
-        appLogActive: appPipLogStatus?.state === 'recording',
+        appLogActive: logRecording.browserLogStatus.active,
         pipActive: windPipActivityActive,
         maintenanceCritical,
         setSensorNotificationsPaused: ble.setSensorNotificationsPaused ?? NOOP_SENSOR_NOTIFICATION_TRANSITION,
@@ -214,6 +214,17 @@ const Dashboard: React.FC = () => {
         onOpen: commitSettingsDrawerOpen,
         onClose: commitSettingsDrawerClose,
     });
+    useEffect(() => {
+        const keyboard = swiperInstance?.keyboard;
+        if (!keyboard?.enabled || !(settingsDrawerPresented || showBLEModal))
+            return;
+        keyboard.disable();
+        return () => {
+            if (!swiperInstance?.destroyed)
+                keyboard.enable();
+        };
+    }, [swiperInstance, settingsDrawerPresented, showBLEModal]);
+    const covered = showSettingsDrawer && !settingsDrawerIsInteracting;
     const dashboardContentClassName = [
         'dashboard-content',
         'ion-no-padding',
@@ -250,7 +261,8 @@ const Dashboard: React.FC = () => {
             window.removeEventListener('resize', handleResize);
         };
     }, [resizeActiveSlideChart, syncCarouselHeight]);
-    return (<IonPage style={{ background: themes[currentTheme].gradient } as React.CSSProperties}>
+    return (<InputMode.Provider value={inputMode}>
+    <IonPage style={{ background: themes[currentTheme].gradient } as React.CSSProperties}>
       {!showBLEModal && !showSettingsDrawer && shouldRenderMemoryMonitor(import.meta.env.DEV, showMemoryMonitor) && (<div className="memory-monitor-wrapper">
           <MemoryMonitor />
         </div>)}
@@ -272,32 +284,38 @@ const Dashboard: React.FC = () => {
             <ControlIconButton className={`flip-button ${isUpsideDown ? 'active' : ''}`} onClick={toggleFlip} title={flipButtonLabel} aria-label={flipButtonLabel} selectionState={isUpsideDown ? 'on' : 'off'} tone={isUpsideDown ? 'accent' : 'neutral'}>
               <FlipVertical2 className="ulsa-icon" size={21} strokeWidth={1.8} aria-hidden="true"/>
             </ControlIconButton>
-            <div className="header-brand-lockup">
-              <a className="header-brand-link" href={DEFAULT_LANDING_PAGE_URL} target="_blank" rel="noreferrer noopener" aria-label="STRVSN ULSA EVO 公開サイトを開く">
-                <img src={themes[currentTheme]?.isLight ? '/logo-inverse.png' : '/logo.png'} alt="STRVSN Logo" className="header-logo" width={1000} height={263} decoding="sync"/>
-              </a>
-            </div>
+            <HeaderBrand light={themes[currentTheme]?.isLight}/>
           </div>
 
-          
-          <StatusCard connectionState={ble.connectionState} dataState={ble.dataState} deviceName={ble.connectedDevice?.name || null} signalRssi={ble.connectedDevice?.rssi} signalRssiSupported={ble.platformInfo?.platform === 'ios'} subscribeDisplaySamples={ble.platformInfo?.platform === 'web' ? ble.subscribeDisplaySamples : undefined} sensorStatus={ble.sensorData} onClick={handleStatusCardClick}/>
+          <DashboardUpdateNotices firmwareNotices={firmwareNotices} ble={ble} usb={usb} nfcAvailable={nfc.panelProps.available} defer={setupVisible || settingsDrawerPresented || showBLEModal || nfc.panelProps.busy
+            || logRecording.logButtonActive || !!logRecording.logOperationBusy || !!ble.recoveryPending} onOpenUpdate={() => { setSettingsEntry('firmware'); openSettingsDrawer(); }}/>
 
-          <LogRecordingCard active={logRecording.logButtonActive} disabled={logRecording.logButtonDisabled} hasError={logRecording.recordingHasError} modeLabel={logRecording.logRecordingModeLabel} elapsedLabel={logRecording.recordingElapsedLabel} actionTitle={logRecording.logButtonTitle} destinations={logRecording.recordingDestinations} canChangeDestinations={logRecording.canChangeLogRecordingMode} onToggleDestination={logRecording.toggleLogRecordingDestination} onToggle={logRecording.toggleLogRecording}/>
+          {usb.active || (usb.supported && bleConnectionState === 'disconnected' && !showBLEModal && !ble.recoveryPending
+            && !logRecording.logButtonActive && !nfc.routeNotice && !ble.recoveryNotice) ? (<UsbConnectionCard usb={usb} onBle={handleStatusCardClick} onDisconnect={() => {
+                if (!logRecording.browserLogStatus.active || window.confirm('アプリへの記録を終了してUSBを切断しますか？'))
+                    usb.disconnect();
+            }}/>) : (<DashboardConnectionStatus ble={ble} routeNotice={nfc.routeNotice} onStatusClick={ble.recoveryPending ? openConnectionDetails : handleStatusCardClick} onOpenNfcSettings={() => {
+                setSettingsEntry('nfc');
+                openSettingsDrawer();
+            }}/>)}
 
-          <SensorDataBoundary dataSource={dataSource} subscribeDisplaySamples={ble.subscribeDisplaySamples ?? NOOP_DISPLAY_SUBSCRIPTION} subscribeTimelineSamples={ble.subscribeTimelineSamples ?? NOOP_TIMELINE_SUBSCRIPTION} lineChartRef={lineChartRef} reactiveValues={activeIndex === WIND_ROSE_SLIDE_INDEX || windPipActivityActive}>
-            {({ values: sensorValues, getPresentationValues, subscribePresentationValues, bufferRefs, lastDebugLogTime, displayUpdateRef, }) => {
+          <LogRecordingCard active={logRecording.logButtonActive} disabled={logRecording.logButtonDisabled} hasError={logRecording.recordingHasError} modeLabel={logRecording.logRecordingModeLabel} elapsedLabel={logRecording.recordingElapsedLabel} actionTitle={logRecording.logButtonTitle} wired={usb.active} cardHint={usb.active ? 'BLE専用' : card.cardHint} recordingNotice={logRecording.recordingNotice} interrupted={(logRecording.browserLogStatus.interruptionCount ?? 0) > 0} destinations={logRecording.recordingDestinations} canChangeDestinations={logRecording.canChangeLogRecordingMode} onToggleDestination={logRecording.toggleLogRecordingDestination} onToggle={logRecording.toggleLogRecording}/>
+
+          <SensorDataBoundary dataSource={dataSource} subscribeDisplaySamples={subscribeDisplay ?? NOOP_DISPLAY_SUBSCRIPTION} subscribeTimelineSamples={subscribeTimeline ?? NOOP_TIMELINE_SUBSCRIPTION} lineChartRef={lineChartRef} reactiveValues={(!covered && activeIndex === WIND_ROSE_SLIDE_INDEX) || windPipActivityActive}>
+            {({ values: sensorValues, bufferRefs, lastDebugLogTime, displayUpdateRef, getPresentationValues, subscribePresentationValues, subscribeUnchangedDisplay }) => {
             const windRoseDataFreshness = resolveWindRoseDataFreshness({
-                isConnected: ble.connectionState === 'connected',
+                isConnected: connectionState === 'connected',
                 windSpeedReceivedAt: displayUpdateRef.current?.standardFieldReceivedAt.windSpeed,
                 windDirectionReceivedAt: displayUpdateRef.current?.standardFieldReceivedAt.windDirection,
             });
+            const roseActive = activeIndex === WIND_ROSE_SLIDE_INDEX;
+            const hideWind = roseActive && windRoseDataFreshness.dataState !== 'live';
             return <>
-          
           <div className={`carousel-wrapper${activeIndex === CHART_SLIDE_INDEX ? ' chart-slide-active' : ''}`}>
             {activeIndex > 0 && (<ControlIconButton className="carousel-nav prev" aria-label="前のカルーセルを表示" disabled={!swiperInstance || swiperInstance.destroyed} onClick={() => moveCarousel(-1)}>
                 <ChevronLeft className="ulsa-icon" size={22} strokeWidth={1.9} aria-hidden="true"/>
               </ControlIconButton>)}
-            <Swiper modules={DASHBOARD_SWIPER_MODULES} spaceBetween={20} slidesPerView={1} autoHeight observer observeParents dir="ltr" touchRatio={swiperTouchRatio} initialSlide={activeIndex} pagination={{ clickable: true, el: '.carousel-pagination' }} keyboard={DASHBOARD_SWIPER_KEYBOARD} a11y={DASHBOARD_SWIPER_A11Y} onSwiper={(swiper) => {
+            <Swiper modules={DASHBOARD_SWIPER_MODULES} speed={carouselSpeed} spaceBetween={20} slidesPerView={1} autoHeight observer observeParents dir="ltr" touchRatio={swiperTouchRatio} initialSlide={activeIndex} pagination={{ clickable: true, el: '.carousel-pagination' }} keyboard={DASHBOARD_SWIPER_KEYBOARD} a11y={DASHBOARD_SWIPER_A11Y} onSwiper={(swiper) => {
                     setSwiperInstance(swiper);
                     const nextIndex = swiper.activeIndex;
                     setActiveIndex(nextIndex);
@@ -315,17 +333,18 @@ const Dashboard: React.FC = () => {
                 }} className="main-swiper">
               
               <SwiperSlide dir="ltr">
-                <WindRoseGaugeSlide isActive={activeIndex === WIND_ROSE_SLIDE_INDEX} screenRotationDegrees={compassScreenRotationDegrees} isUlsaConnected={ble.connectionState === 'connected'} windSpeed={sensorValues.windSpeed} windSpeedUnit={windSpeedUnit} windDirectionContinuous={sensorValues.windDirectionContinuous} temperature={sensorValues.temperature} soundSpeed={sensorValues.soundSpeed} headingSpeed={sensorValues.headingSpeed} windSpeedAverage10m={sensorValues.windSpeedAverage10m} cardLogState={cardPipLogStatus?.state ?? 'disabled'} cardLogDetail={cardPipLogStatus?.detail} appLogState={appPipLogStatus?.state ?? 'disabled'} appLogDetail={appPipLogStatus?.detail} sampleTimestampMs={windRoseDataFreshness.sampleTimestampMs} themeVariant={resolveWindRoseThemeVariant(currentTheme)} dataState={windRoseDataFreshness.dataState} onUnitCycle={cycleWindSpeedUnit} onRequestActivate={handleWindPipRestore} onPipActivityChange={handleWindPipActivityChange}/>
+                <WindRoseGaugeSlide isActive={activeIndex === WIND_ROSE_SLIDE_INDEX} drawingPaused={covered} screenRotationDegrees={compassScreenRotationDegrees} isUlsaConnected={connectionState === 'connected'} directionAvailable={sensorValues.windDirection !== null} windSpeed={sensorValues.windSpeed} windSpeedUnit={windSpeedUnit} windDirectionContinuous={sensorValues.windDirectionContinuous} temperature={sensorValues.temperature} soundSpeed={sensorValues.soundSpeed} headingSpeed={sensorValues.headingSpeed} windSpeedAverage10m={sensorValues.windSpeedAverage10m} cardLogState={cardPipLogStatus?.state ?? 'disabled'} cardLogDetail={cardPipLogStatus?.detail} appLogState={appPipLogStatus?.state ?? 'disabled'} appLogDetail={appPipLogStatus?.detail} sampleTimestampMs={windRoseDataFreshness.sampleTimestampMs} telemetryReceivedAt={displayUpdateRef.current?.telemetryReceivedAt} subscribeUnchangedDisplay={subscribeUnchangedDisplay} measurementNotice={ble.platformInfo?.platform === 'ios'
+                    ? windPipMeasurementNotice(ble.sensorData) : undefined} themeVariant={resolveWindRoseThemeVariant(currentTheme)} dataState={windRoseDataFreshness.dataState} onUnitCycle={cycleWindSpeedUnit} onRequestActivate={handleWindPipRestore} onPipActivityChange={handleWindPipActivityChange}/>
               </SwiperSlide>
 
               
               <SwiperSlide dir="ltr">
-                <GaugeSlide isActive={activeIndex === GAUGE_SLIDE_INDEX} selectedGauge={selectedGauge} onGaugeChange={setSelectedGauge} windSpeed={sensorValues.windSpeed} windSpeedUnit={windSpeedUnit} temperature={sensorValues.temperature} soundSpeed={sensorValues.soundSpeed} windDirectionContinuous={sensorValues.windDirectionContinuous} onUnitCycle={cycleWindSpeedUnit} gaugeChartRef={gaugeChartRef} themeIndex={currentTheme} windSpeedMax={windSpeedMax} temperatureMax={temperatureMax} soundSpeedMax={soundSpeedMax} onMaxChange={handleMaxChange} subscribeDisplaySamples={ble.subscribeDisplaySamples}/>
+                <GaugeSlide isActive={activeIndex === GAUGE_SLIDE_INDEX} hasLiveData={dataSource === 'live'} selectedGauge={selectedGauge} onGaugeChange={setSelectedGauge} windSpeed={sensorValues.windSpeed} windSpeedUnit={windSpeedUnit} temperature={sensorValues.temperature} soundSpeed={sensorValues.soundSpeed} windDirectionContinuous={sensorValues.windDirectionContinuous} onUnitCycle={cycleWindSpeedUnit} gaugeChartRef={gaugeChartRef} themeIndex={currentTheme} windSpeedMax={windSpeedMax} temperatureMax={temperatureMax} soundSpeedMax={soundSpeedMax} onMaxChange={handleMaxChange} subscribeDisplaySamples={covered ? NOOP_DISPLAY_SUBSCRIPTION : subscribeDisplay}/>
               </SwiperSlide>
 
               
               <SwiperSlide dir="ltr">
-                <ChartSlide isActive={activeIndex === CHART_SLIDE_INDEX} selectedChart={selectedChart} onChartChange={setSelectedChart} timeScale={timeScale} onTimeScaleChange={setTimeScale} chartScaleMode={chartScaleMode} onScaleModeCycle={handleChartScaleCycle} bufferRefs={bufferRefs} lastDebugLogTime={lastDebugLogTime} lineChartRef={lineChartRef} themeIndex={currentTheme} onInlineLayoutRestored={syncCarouselHeight}/>
+                <ChartSlide isActive={activeIndex === CHART_SLIDE_INDEX} drawingPaused={covered} selectedChart={selectedChart} windSpeedUnit={windSpeedUnit} onChartChange={setSelectedChart} timeScale={timeScale} onTimeScaleChange={setTimeScale} chartScaleMode={chartScaleMode} onScaleModeCycle={handleChartScaleCycle} bufferRefs={bufferRefs} lastDebugLogTime={lastDebugLogTime} lineChartRef={lineChartRef} themeIndex={currentTheme} onInlineLayoutRestored={syncCarouselHeight}/>
               </SwiperSlide>
             </Swiper>
             {activeIndex < CHART_SLIDE_INDEX && (<ControlIconButton className="carousel-nav next" aria-label="次のカルーセルを表示" disabled={!swiperInstance || swiperInstance.destroyed} onClick={() => moveCarousel(1)}>
@@ -336,7 +355,7 @@ const Dashboard: React.FC = () => {
           </div>
 
           
-          <MetricsGrid windSpeed={sensorValues.windSpeed} windSpeedAverage10m={sensorValues.windSpeedAverage10m} windSpeedUnit={windSpeedUnit} windDirection={sensorValues.windDirection} headingSpeed={sensorValues.headingSpeed} temperature={sensorValues.temperature} soundSpeed={sensorValues.soundSpeed} bufferRefs={bufferRefs} getPresentationValues={getPresentationValues} subscribePresentationValues={subscribePresentationValues}/>
+          <MetricsGrid windSpeed={hideWind ? null : sensorValues.windSpeed} windSpeedAverage10m={sensorValues.windSpeedAverage10m} windSpeedUnit={windSpeedUnit} windDirection={hideWind ? null : sensorValues.windDirection} headingSpeed={sensorValues.headingSpeed} temperature={sensorValues.temperature} soundSpeed={sensorValues.soundSpeed} bufferRefs={bufferRefs} drawingPaused={covered} getPresentationValues={roseActive ? undefined : getPresentationValues} subscribePresentationValues={roseActive ? undefined : subscribePresentationValues}/>
               </>;
         }}
           </SensorDataBoundary>
@@ -344,15 +363,26 @@ const Dashboard: React.FC = () => {
           {false}
 
           
-          {bleModalPresented && (<Suspense fallback={null}>
-              <BLEModal isOpen={showBLEModal} onDismiss={handleBLEModalDismiss} connectionState={ble.connectionState} dataState={ble.dataState} connectedDevice={ble.connectedDevice} availableDevices={ble.availableDevices} identifyingDeviceId={ble.identifyingDeviceId} error={ble.error} isSupported={ble.isSupported} platformInfo={ble.platformInfo} themeGradient={themes[currentTheme].gradient} themeIsLight={Boolean(themes[currentTheme]?.isLight)} isContinuousNativeScanActive={isContinuousNativeScanActive} onScanAndConnect={handleBleScanAndConnect} onConnectToDevice={handleConnectToBleDevice} onIdentifyDevice={ble.identifyDevice} onDisconnect={ble.disconnect} onClearError={ble.clearError}/>
-            </Suspense>)}
+          {bleModalPresented && (<BLEModal active={showBLEModal} close={handleBLEModalDismiss}>
+              {Panel => <Panel isOpen={showBLEModal} connectionDetails={<DashboardConnectionDetails ble={ble} routeNotice={nfc.routeNotice}/>} onDismiss={handleBLEModalDismiss} connectionState={ble.connectionState} dataState={ble.dataState} connectedDevice={ble.connectedDevice} productSerial={ble.deviceInfo?.productSerial} availableDevices={ble.availableDevices} identifyingDeviceId={ble.identifyingDeviceId} error={ble.error} isSupported={ble.isSupported} platformInfo={ble.platformInfo} themeGradient={themes[currentTheme].gradient} themeIsLight={Boolean(themes[currentTheme]?.isLight)} isContinuousNativeScanActive={isContinuousNativeScanActive} onScanAndConnect={() => {
+                    if (ble.platformInfo?.adapterType !== 'WebBluetooth' || logRecording.confirmSelection())
+                        handleBleScanAndConnect();
+                }} onConnectToDevice={device => {
+                    if (logRecording.confirmSelection(device.deviceId))
+                        handleConnectToBleDevice(device);
+                }} onIdentifyDevice={ble.identifyDevice} onDisconnect={() => {
+                    if (!logRecording.browserLogStatus.active || window.confirm('切断中はアプリに記録できません。別の本体に接続すると今の記録が終了します。切断しますか？'))
+                        void ble.disconnect();
+                }} onClearError={ble.clearError}/>}
+            </BLEModal>)}
         </div>
-        {settingsDrawerPresented && (<Suspense fallback={null}>
-            <BLESettingsDrawerBridge isOpen={settingsDrawerPresented} isModalActive={showSettingsDrawer} entryMode={settingsDrawerIsInteracting ? 'interactive' : 'settled'} interactionProgress={settingsDrawerProgress} interactionOffsetPx={settingsDrawerOffsetPx} interactionTransitionMs={settingsDrawerTransitionMs} panelGestureHandlers={settingsDrawerPanelHandlers} onDismiss={closeSettingsDrawer} isUpsideDown={isUpsideDown} ble={ble} browserLog={logRecording} currentThemeIndex={currentTheme} themeGradient={themes[currentTheme].gradient} themeIsLight={Boolean(themes[currentTheme]?.isLight)} onThemeChange={handleThemeChange}/>
-          </Suspense>)}
-        <InitialFirmwareSetupEntry ble={ble} onPresent={commitSettingsDrawerClose}/>
+        {settingsDrawerPresented && (<BLESettingsDrawerBridge active={showSettingsDrawer} close={commitSettingsDrawerClose}>
+            {Panel => <Panel isOpen={settingsDrawerPresented} initialCategory={settingsEntry} onCategoryChange={setCategory} firmwareNotices={firmwareNotices} nfc={{ ...nfc.panelProps, onOpenBle: () => { commitSettingsDrawerClose(); handleOpenFromNfc(); } }} isModalActive={showSettingsDrawer} entryMode={settingsDrawerIsInteracting ? 'interactive' : 'settled'} interactionProgress={settingsDrawerProgress} interactionOffsetPx={settingsDrawerOffsetPx} interactionTransitionMs={settingsDrawerTransitionMs} panelGestureHandlers={settingsDrawerPanelHandlers} onDismiss={closeSettingsDrawer} isUpsideDown={isUpsideDown} ble={ble} browserLog={logRecording} currentThemeIndex={currentTheme} themeGradient={themes[currentTheme].gradient} themeIsLight={Boolean(themes[currentTheme]?.isLight)} onThemeChange={handleThemeChange}/>}
+          </BLESettingsDrawerBridge>)}
+        <PreferenceNotice />
+        <InitialFirmwareSetupEntry onVisibilityChange={setSetupVisible} ble={ble} onPresent={commitSettingsDrawerClose}/>
       </IonContent>
-    </IonPage>);
+    </IonPage>
+    </InputMode.Provider>);
 };
 export default Dashboard;

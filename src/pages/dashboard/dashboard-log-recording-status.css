@@ -1,6 +1,6 @@
 .log-recording-card {
   --log-recording-card-min-height: 64px;
-  width: calc(min(100%, 1180px) - var(--section-margin) * 2);
+  width: var(--dashboard-column-width);
   min-height: var(--log-recording-card-min-height);
   margin: 0 auto var(--dashboard-card-gap);
   position: relative;
@@ -227,18 +227,6 @@
   white-space: nowrap;
 }
 
-.log-recording-card-destination-detail {
-  min-width: 0;
-  margin-left: auto;
-  overflow: hidden;
-  font-size: 0.65rem;
-  font-weight: 780;
-  letter-spacing: 0;
-  opacity: 0.92;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .log-recording-card-destination.is-ready {
   color: var(--instrument-live);
   --log-destination-border: rgba(101, 230, 167, 0.36);
@@ -270,7 +258,10 @@
   align-items: center;
   justify-content: center;
   gap: 0.26rem;
-  min-width: 4.25rem;
+  min-width: var(--dashboard-card-action-width);
+  inline-size: max-content;
+  white-space: nowrap;
+  box-sizing: border-box;
   min-height: 44px;
   padding: 0 0.7rem;
   border: 1px solid transparent !important;
@@ -332,13 +323,6 @@
 .log-recording-card.is-active .log-recording-card-action {
   --log-action-border: var(--control-recording-border);
   --log-action-surface: var(--control-recording-surface);
-}
-
-.log-recording-card-disabled-reason {
-  margin: -0.1rem 1rem 0.55rem;
-  color: var(--instrument-text-secondary);
-  font-size: 0.72rem;
-  line-height: 1.4;
 }
 
 .dashboard-content.light-theme .log-recording-card {
@@ -421,8 +405,6 @@
 @media (max-width: 560px) {
   .log-recording-card {
     --log-recording-card-min-height: 104px;
-    width: calc(100% - 2rem);
-    margin-bottom: var(--dashboard-card-gap);
   }
 
   .log-recording-card-content {
@@ -466,7 +448,7 @@
   }
 
   .log-recording-card-action {
-    min-width: 4.25rem;
+    min-width: var(--dashboard-card-action-width);
     padding-inline: 0.7rem;
   }
 }

@@ -3,10 +3,12 @@ import type { BLEPlatformInfo } from '../../services/ble';
 
 export interface BLEModalProps {
   isOpen: boolean;
+  connectionDetails?: import('react').ReactNode;
   onDismiss: () => void;
   connectionState: BLEConnectionState;
   dataState: BLEDataState;
   connectedDevice: BLEDeviceInfo | null;
+  productSerial?: string | null;
   availableDevices: BLEDeviceInfo[];
   identifyingDeviceId?: string | null;
   error: string | null;

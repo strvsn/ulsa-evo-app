@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { IBLEAdapter } from '../../services/ble';
+import { createEmptyDeviceInfo } from '../../services/ble/sensorDataDefaults';
 import type {
   BLECapabilitiesStatus,
   DeviceHealthStatus,
@@ -27,6 +28,8 @@ export interface OptionalConnectionTask<T> {
 }
 
 interface OptionalConnectionInitializationOptions {
+  /** Only the DIS value checked on this connection, never an advertisement or tag. */
+  verifiedSerial?: string | null;
   adapter: IBLEAdapter;
   isCurrentSession: () => boolean;
   handleDeviceModeStatus: (status: DeviceModeStatus | null) => void;
@@ -73,23 +76,42 @@ export const withOptionalConnectionTimeout = <T>(promise: Promise<T>, timeoutMs:
 export const startOptionalConnectionTasks = (
   tasks: OptionalConnectionTask<unknown>[],
   isCurrentSession: () => boolean,
-  timeoutMs = OPTIONAL_CONNECTION_TASK_TIMEOUT_MS
+  timeoutMs = OPTIONAL_CONNECTION_TASK_TIMEOUT_MS,
+  scheduling: IBLEAdapter['optionalReadScheduling'] = 'parallel',
 ): void => {
-  for (const task of tasks) {
-    void withOptionalConnectionTimeout(Promise.resolve().then(task.read), timeoutMs, task.name).then(
-      (value) => {
-        if (isCurrentSession()) task.apply(value);
-      },
-      (error) => {
-        if (!isCurrentSession()) return;
+  const run = async (task: OptionalConnectionTask<unknown>) => {
+    let value: unknown;
+    try {
+      value = await withOptionalConnectionTimeout(Promise.resolve().then(() => {
+        if (isCurrentSession()) return task.read();
+      }), timeoutMs, task.name);
+    } catch (error) {
+      if (isCurrentSession()) {
         console.warn(`${task.name}失敗（接続は維持）:`, error);
         task.reject?.(error);
       }
-    );
+      return;
+    }
+    if (isCurrentSession()) task.apply(value);
+  };
+
+  if (scheduling === 'serial') {
+    // BleClient queues GATT operations. Starting every deadline at once would
+    // expire even reads that have not yet reached the radio. A timeout only
+    // ends this wait, not the native operation, so never resend it.
+    void (async () => {
+      for (const task of tasks) {
+        if (!isCurrentSession()) break;
+        await run(task);
+      }
+    })();
+    return;
   }
+  for (const task of tasks) void run(task);
 };
 
 export const startOptionalConnectionInitialization = ({
+  verifiedSerial = null,
   adapter,
   isCurrentSession,
   handleDeviceModeStatus,
@@ -118,6 +140,19 @@ export const startOptionalConnectionInitialization = ({
   updateI2cConfigStatus,
 }: OptionalConnectionInitializationOptions): void => {
   const now = () => Date.now();
+  let productSerial = verifiedSerial;
+  const serialRead: OptionalConnectionTask<unknown> = {
+    name: '製品シリアル取得',
+    read: () => adapter.getProductSerialNumber?.() ?? Promise.resolve(null),
+    apply: (value) => {
+      productSerial = value as string | null;
+      // DIS serial is independent of the other Device Information reads.
+      // Keep it when those optional reads fail, without inventing FW/model values.
+      setDeviceInfo((current) => current
+        ? { ...current, productSerial }
+        : productSerial ? { ...createEmptyDeviceInfo(), productSerial } : null);
+    },
+  };
   const tasks: OptionalConnectionTask<unknown>[] = [
     {
       name: 'ESP32モードRead',
@@ -146,9 +181,10 @@ export const startOptionalConnectionInitialization = ({
       name: 'デバイス情報取得',
       read: () => adapter.getDeviceInfo(),
       apply: (value) => {
-        if (value) setDeviceInfo(value as DeviceInfo);
+        if (value) setDeviceInfo({ ...(value as DeviceInfo), productSerial });
       },
     },
+    ...(verifiedSerial ? [] : [serialRead]),
     {
       name: 'STM32 FWバージョン取得',
       read: () => adapter.getStm32FirmwareVersion(),
@@ -272,5 +308,5 @@ export const startOptionalConnectionInitialization = ({
     },
   ];
 
-  startOptionalConnectionTasks(tasks, isCurrentSession);
+  startOptionalConnectionTasks(tasks, isCurrentSession, OPTIONAL_CONNECTION_TASK_TIMEOUT_MS, adapter.optionalReadScheduling);
 };

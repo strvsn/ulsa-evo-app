@@ -38,11 +38,6 @@ export const parseWindSpeed = (value: DataView): number => {
     const raw = readUint16LE(value, 0);
     return ensureRange(raw * 0.01, 0, 100, 'windSpeed');
 };
-export const parseWindAxisSpeeds = (value: DataView): Pick<SensorData, 'windSpeedA' | 'windSpeedB'> => {
-    const windSpeedA = ensureRange(readInt16LE(value, 0) * 0.01, -100, 100, 'windSpeedA');
-    const windSpeedB = ensureRange(readInt16LE(value, 2) * 0.01, -100, 100, 'windSpeedB');
-    return { windSpeedA, windSpeedB };
-};
 export const parseTemperature = (value: DataView): number => {
     const raw = readInt16LE(value, 0);
     return ensureRange(raw * 0.01, -50, 100, 'temperature');
@@ -268,6 +263,7 @@ export const parseBLECapabilitiesStatus = (value: DataView): BLECapabilitiesStat
         resetControl: (flags2 & 0x08) !== 0,
         stm32UpdateControl: (flags2 & 0x10) !== 0,
         timezoneConfig: (flags3 & 0x01) !== 0,
+        shippingReport: (flags3 & 0x02) !== 0,
     };
 };
 export const parseCardLogDetailStatus = (value: DataView): CardLogDetailStatus => {

@@ -34,6 +34,11 @@ const isPublicReleaseIdentity = (value: unknown): value is PublicReleaseIdentity
     identity.stm32CatalogPath === '/api/stm32-firmware/releases';
 };
 
+export function productionDeployment(): boolean {
+  const identity = (globalThis as ReleaseIdentityGlobal).__ULSA_RELEASE_IDENTITY__;
+  return isPublicReleaseIdentity(identity) && identity.releaseChannel === 'production';
+}
+
 export const handleReleaseIdentity = async (
   request: Request,
   env: RuntimeEnv,

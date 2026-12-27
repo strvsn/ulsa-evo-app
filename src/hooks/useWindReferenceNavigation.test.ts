@@ -73,7 +73,7 @@ describe('useWindReferenceNavigation', () => {
     vi.useRealTimers();
   });
 
-  it('does not call the native bridge on Web or Android', async () => {
+  it('does not call the native bridge on unsupported hosts', async () => {
     nativeMock.available.mockReturnValue(false);
     const { result } = renderHook(() => useWindReferenceNavigation('gnss', true));
 
@@ -167,6 +167,70 @@ describe('useWindReferenceNavigation', () => {
     expect(result.current.status).toBe('lowAccuracy');
   });
 
+  it('requires a real authorized bearing and respects 30° entry and 45° retention', async () => {
+    const { result } = renderHook(() => useWindReferenceNavigation('compass', true));
+    await waitFor(() => expect(nativeMock.headingListener).not.toBeNull());
+    const emit = (accuracy: number, heading = 0) => act(() => nativeMock.headingListener?.({
+      trueHeading: heading, headingAccuracy: accuracy, available: true, authorization: 'authorized',
+    }));
+    emit(31);
+    expect(result.current.status).toBe('lowAccuracy');
+    emit(30);
+    expect(result.current.status).toBe('ready');
+    emit(45);
+    expect(result.current.status).toBe('ready');
+    emit(45.1);
+    expect(result.current.status).toBe('lowAccuracy');
+    emit(NaN);
+    expect(result.current.trueHeading).toBeNull();
+    emit(0, Infinity);
+    expect(result.current.trueHeading).toBeNull();
+    emit(0, -1);
+    expect(result.current.trueHeading).toBeNull();
+    act(() => nativeMock.headingListener?.({
+      trueHeading: 3, headingAccuracy: 1, available: true, authorization: 'unsupported',
+    }));
+    expect(result.current.status).toBe('unavailable');
+    expect(result.current.trueHeading).toBeNull();
+  });
+
+  it.each(['compass', 'gnss'] as const)('keeps the live %s event ahead of a delayed start result', async mode => {
+    let finish!: (update: TrueHeadingUpdate) => void;
+    nativeMock.start.mockReturnValueOnce(new Promise<TrueHeadingUpdate>(resolve => { finish = resolve; }));
+    const { result } = renderHook(() => useWindReferenceNavigation(mode, true));
+    await waitFor(() => expect(nativeMock.start).toHaveBeenCalledOnce());
+    act(() => {
+      if (mode === 'gnss') nativeMock.navigationListener?.(navigationUpdate());
+      else nativeMock.headingListener?.({ ...initialHeading, available: true, trueHeading: 120, headingAccuracy: 4 });
+    });
+    expect(result.current.trueHeading).toBe(120);
+    await act(async () => { finish(initialHeading); });
+    expect(result.current.status).toBe('ready');
+    expect(result.current.trueHeading).toBe(120);
+  });
+
+  it('releases a rejected sensor session and ignores subsequent events', async () => {
+    nativeMock.start.mockRejectedValueOnce(new Error('bridge error'));
+    const { result, unmount } = renderHook(() => useWindReferenceNavigation('gnss', true));
+    await waitFor(() => expect(result.current.status).toBe('unavailable'));
+    act(() => nativeMock.navigationListener?.(navigationUpdate()));
+    expect(result.current.trueHeading).toBeNull();
+    expect(result.current.gnssSample.available).toBe(false);
+    expect(nativeMock.navigationRemove).toHaveBeenCalledOnce();
+    expect(nativeMock.stop).toHaveBeenCalledOnce();
+    unmount();
+    await act(async () => {});
+    expect(nativeMock.stop).toHaveBeenCalledOnce();
+  });
+
+  it('stops native sensors even if listener removal rejects', async () => {
+    nativeMock.headingRemove.mockRejectedValueOnce(new Error('no listener'));
+    const { unmount } = renderHook(() => useWindReferenceNavigation('compass', true));
+    await waitFor(() => expect(nativeMock.start).toHaveBeenCalledOnce());
+    unmount();
+    await waitFor(() => expect(nativeMock.stop).toHaveBeenCalledOnce());
+  });
+
   it('accepts a stopped vehicle without waiting for movement course', async () => {
     vi.setSystemTime(1_000_200);
     const { result } = renderHook(() => useWindReferenceNavigation('gnss', true));
@@ -201,6 +265,44 @@ describe('useWindReferenceNavigation', () => {
 
     expect(result.current.gnssAssessment.status).toBe('stale');
     expect(result.current.gnssAgeMs).toBe(6_000);
+  });
+
+  it('drops the old GNSS sample and ignores late events after leaving a slide or disabling correction', async () => {
+    vi.setSystemTime(1_000_200);
+    const { result, rerender } = renderHook(
+      ({ active, mode }: { active: boolean; mode: WindReferenceMode }) => useWindReferenceNavigation(mode, active),
+      { initialProps: { active: true, mode: 'gnss' as WindReferenceMode } },
+    );
+    await waitFor(() => expect(nativeMock.start).toHaveBeenCalledTimes(1));
+    const first = nativeMock.navigationListener!;
+    act(() => first(navigationUpdate()));
+    expect(result.current.gnssAssessment.status).toBe('ready');
+
+    rerender({ active: false, mode: 'gnss' });
+    await waitFor(() => expect(nativeMock.stop).toHaveBeenCalledTimes(1));
+    expect(nativeMock.navigationRemove).toHaveBeenCalledTimes(1);
+    act(() => first(navigationUpdate()));
+    expect(result.current.gnssAssessment.status).toBe('off');
+    expect(result.current.gnssSample.timestampMs).toBeNull();
+    expect(result.current.trueHeading).toBeNull();
+
+    rerender({ active: true, mode: 'gnss' });
+    await waitFor(() => expect(nativeMock.start).toHaveBeenCalledTimes(2));
+    const second = nativeMock.navigationListener!;
+    act(() => first(navigationUpdate()));
+    expect(result.current.gnssAssessment.status).toBe('requesting');
+    // Do not inherit the wider retention limits from the previous session.
+    act(() => second(navigationUpdate({ speedAccuracy: 2.5 })));
+    expect(result.current.gnssAssessment.status).toBe('lowAccuracy');
+    act(() => second(navigationUpdate()));
+    expect(result.current.gnssAssessment.status).toBe('ready');
+
+    rerender({ active: true, mode: 'off' });
+    await waitFor(() => expect(nativeMock.stop).toHaveBeenCalledTimes(2));
+    expect(nativeMock.navigationRemove).toHaveBeenCalledTimes(2);
+    act(() => second(navigationUpdate()));
+    expect(result.current.gnssAssessment.status).toBe('off');
+    expect(result.current.trueHeading).toBeNull();
   });
 
   it('stops native navigation while hidden and resumes the selected mode when visible', async () => {

@@ -7,7 +7,8 @@ import { measurePerfEvent, recordPerfEvent } from '../../utils/renderPerfDiagnos
 import { getWindowedChartData, getWindowedDataBounds, getTemperatureWindowedSeries, getWindSpeedWindowedSeries, } from './lineChartData';
 import { DEFAULT_WIND_SPEED_SERIES_VISIBILITY, type WindSpeedSeriesVisibility, } from './windSpeedSeries';
 import { DEFAULT_TEMPERATURE_SERIES_VISIBILITY, type TemperatureSeriesVisibility, } from './temperatureSeries';
-import { buildTemperatureChartSeries, buildWindSpeedChartSeries } from './lineChartSeriesOptions';
+import { convertWindSpeed, type WindSpeedUnit } from '../../utils/windSpeedConverter';
+import { plotValues, buildTemperatureChartSeries, buildWindSpeedChartSeries } from './lineChartSeriesOptions';
 import { BASE_GRID_OPTION, cancelChartFrame, CHART_CONFIGS, formatYAxisLabel, formatYAxisTitle, requestChartFrame, TIME_SCALE_MS, type ScheduledChartFrame, } from './lineChartConfig';
 import { buildLineChartAccessibilitySummary, buildLineChartTooltipHtml } from './lineChartAccessibility';
 export type ChartType = 'windSpeed' | 'windDirection' | 'temperature' | 'soundSpeed';
@@ -16,13 +17,12 @@ export type ChartScaleMode = 'auto' | 'fixed' | number;
 interface LineChartProps {
     isActive?: boolean;
     selectedChart: ChartType;
+    windSpeedUnit?: WindSpeedUnit;
     timeScale: TimeScale;
     chartScaleMode: ChartScaleMode;
     windSpeedSeriesVisibility?: WindSpeedSeriesVisibility;
     temperatureSeriesVisibility?: TemperatureSeriesVisibility;
     windSpeedBufferRef: React.MutableRefObject<NumericRingBuffer>;
-    windSpeedABufferRef: React.MutableRefObject<NumericRingBuffer>;
-    windSpeedBBufferRef: React.MutableRefObject<NumericRingBuffer>;
     windDirectionBufferRef: React.MutableRefObject<NumericRingBuffer>;
     temperatureBufferRef: React.MutableRefObject<NumericRingBuffer>;
     soundSpeedBufferRef: React.MutableRefObject<NumericRingBuffer>;
@@ -40,7 +40,7 @@ export interface LineChartRef {
     updateData: () => void;
 }
 const CHART_DEBUG = import.meta.env.DEV && import.meta.env.VITE_CHART_DEBUG === '1';
-const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, selectedChart, timeScale, chartScaleMode, windSpeedSeriesVisibility = DEFAULT_WIND_SPEED_SERIES_VISIBILITY, temperatureSeriesVisibility = DEFAULT_TEMPERATURE_SERIES_VISIBILITY, windSpeedBufferRef, windSpeedABufferRef, windSpeedBBufferRef, windDirectionBufferRef, temperatureBufferRef, soundSpeedBufferRef, timestampBufferRef, timestampMsBufferRef, lastDebugLogTime, themeIndex = DEFAULT_ULSA_THEME_INDEX }, ref) => {
+const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, windSpeedUnit = 'm/s', selectedChart, timeScale, chartScaleMode, windSpeedSeriesVisibility = DEFAULT_WIND_SPEED_SERIES_VISIBILITY, temperatureSeriesVisibility = DEFAULT_TEMPERATURE_SERIES_VISIBILITY, windSpeedBufferRef, windDirectionBufferRef, temperatureBufferRef, soundSpeedBufferRef, timestampBufferRef, timestampMsBufferRef, lastDebugLogTime, themeIndex = DEFAULT_ULSA_THEME_INDEX }, ref) => {
     recordPerfEvent('LineChart.render');
     const chartRef = useRef<ReactECharts | null>(null);
     const isActiveRef = useRef(isActive);
@@ -59,7 +59,9 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
         ? 'rgba(38, 69, 81, 0.07)'
         : 'rgba(219, 235, 239, 0.09)';
     const chartConfig = CHART_CONFIGS[selectedChart];
-    const { name, unit, fixedMin, fixedMax } = chartConfig;
+    const { name, fixedMin, fixedMax } = chartConfig;
+    const factor = selectedChart === 'windSpeed' ? convertWindSpeed(1, windSpeedUnit) : 1;
+    const unit = selectedChart === 'windSpeed' ? ' ' + windSpeedUnit : chartConfig.unit;
     const color = useMemo(() => {
         const themeChartColors: Record<ChartType, string> = {
             windSpeed: currentTheme.gaugeColors.windSpeed.color,
@@ -90,10 +92,6 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
     }), [axisTextColor]);
     const displayTimestampsRef = useRef<string[]>([]);
     const currentUnitRef = useRef<string>('');
-    const lastDisplayDataRef = useRef<Array<[
-        number,
-        number
-    ]>>([]);
     const baseSeriesOption = useMemo(() => ({
         name,
         type: 'line',
@@ -151,19 +149,9 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
         const timestampBuffer = timestampBufferRef.current;
         const timestampMsBuffer = timestampMsBufferRef.current;
         const timeWindowMs = TIME_SCALE_MS[timeScale];
-        const windowedData = getWindowedChartData(currentBuffer, timestampBuffer, timestampMsBuffer, timeWindowMs);
+        const windowedData = getWindowedChartData(currentBuffer, timestampBuffer, timestampMsBuffer, timeWindowMs, true, selectedChart === 'windDirection' ? windSpeedBufferRef.current : undefined, factor);
         const windSpeedWindowedSeries = selectedChart === 'windSpeed'
-            ? getWindSpeedWindowedSeries({
-                baseWindowedData: windowedData,
-                color,
-                timeWindowMs,
-                timestampBuffer,
-                timestampMsBuffer,
-                visibility: windSpeedSeriesVisibility,
-                windSpeedBuffer: windSpeedBufferRef.current,
-                windSpeedABuffer: windSpeedABufferRef.current,
-                windSpeedBBuffer: windSpeedBBufferRef.current,
-            })
+            ? getWindSpeedWindowedSeries({ baseWindowedData: windowedData, color, visibility: windSpeedSeriesVisibility })
             : [];
         const temperatureWindowedSeries = selectedChart === 'temperature'
             ? getTemperatureWindowedSeries({
@@ -176,7 +164,6 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
                 temperatureBuffer: temperatureBufferRef.current,
             })
             : [];
-        lastDisplayDataRef.current = windowedData.data;
         displayTimestampsRef.current = windowedData.timestamps;
         currentUnitRef.current = unit;
         const now = Date.now();
@@ -186,7 +173,7 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
         }
         let yMin: number;
         let yMax: number;
-        const visibleBounds = selectedChart === 'windSpeed'
+        const visibleBounds = chartScaleMode !== 'auto' ? null : selectedChart === 'windSpeed'
             ? getWindowedDataBounds(windSpeedWindowedSeries
                 .filter((series) => series.visible)
                 .map((series) => series.windowedData))
@@ -203,11 +190,11 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
         }
         else if (typeof chartScaleMode === 'number') {
             yMin = fixedMin;
-            yMax = chartScaleMode;
+            yMax = chartScaleMode * factor;
         }
         else {
             yMin = fixedMin;
-            yMax = fixedMax;
+            yMax = fixedMax * factor;
         }
         const isSmallScreen = window.innerWidth < 480;
         const axisFontSize = isSmallScreen ? 11 : 14;
@@ -219,11 +206,14 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
         const xAxisTimeLabelFormat = timeScale === '10s'
             ? 'compact'
             : xAxisLabelLayout.timeLabelFormat;
+        const timeChars = xAxisTimeLabelFormat === 'full' ? 8 : 5;
+        const timeInset = Math.ceil(timeChars * axisFontSize * 0.32) + 4;
         const xAxisSplitNumber = timeScale === '10s'
             ? Math.min(xAxisLabelLayout.splitNumber, 5)
             : xAxisLabelLayout.splitNumber;
         const yAxisSplitNumber = yMin === 0 && yMax === 0.3 ? 3 : 5;
-        const primaryYAxisName = formatYAxisTitle(name, unit);
+        const covered = Math.floor((windowedData.xAxisMax - (timestampMsBuffer.get(0) ?? windowedData.xAxisMax)) / 1000);
+        const primaryYAxisName = formatYAxisTitle(name, unit) + (windowedData.truncated ? ' 直近' + covered + '秒' : '');
         const primaryYAxisTitleOption = {
             name: primaryYAxisName,
             nameLocation: 'middle' as const,
@@ -245,7 +235,7 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
                 : [{
                         ...baseSeriesOption,
                         yAxisIndex: 0,
-                        data: lastDisplayDataRef.current,
+                        ...plotValues(windowedData),
                     }];
         return {
             backgroundColor: 'transparent',
@@ -259,13 +249,14 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
                         unit,
                         timeScale,
                         data: windowedData.data,
+                        bounds: windowedData,
                     }),
                 },
             },
             grid: {
                 ...BASE_GRID_OPTION,
                 left: gridLeft,
-                right: BASE_GRID_OPTION.right,
+                right: Math.max(timeInset, chartWidth * (0.02)),
                 bottom: xAxisLabelLayout.gridBottom,
             },
             xAxis: {
@@ -317,7 +308,7 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
         axisTextColor,
         chartScaleMode,
         color,
-        fixedMax,
+        fixedMax, factor,
         fixedMin,
         getCurrentBuffer,
         lastDebugLogTime,
@@ -325,8 +316,6 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
         temperatureBufferRef,
         temperatureSeriesVisibility,
         windSpeedSeriesVisibility,
-        windSpeedABufferRef,
-        windSpeedBBufferRef,
         windSpeedBufferRef,
         selectedChart,
         timeScale,
@@ -356,6 +345,10 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
         }
         catch { /* Optional cleanup may already have completed. */ }
     }, [clearPendingFrame]);
+    const appliedLayout = useRef<{
+        source: typeof getChartOption;
+        key: string;
+    } | null>(null);
     const applyChartUpdate = useCallback(() => {
         pendingFrameRef.current = null;
         if (!isActiveRef.current || disposedRef.current) {
@@ -369,17 +362,30 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
         }
         try {
             const option = measurePerfEvent('LineChart.getChartOption', getChartOption);
+            const primary = Array.isArray(option.yAxis) ? option.yAxis[0] : option.yAxis;
+            const key = [instance.getWidth?.(), option.xAxis.axisLabel.fontSize, primary.name, primary.min, primary.max,
+                ...option.series.map(series => ('name' in series ? series.name : '') +
+                    ('connectNulls' in series ? String('sampling' in series && series.sampling) : ''))].join(':');
+            const previous = appliedLayout.current;
+            const patch = previous?.source === getChartOption && previous.key === key;
             measurePerfEvent('LineChart.setOption', () => {
-                instance.setOption(option, {
+                instance.setOption(patch ? {
+                    aria: option.aria,
+                    xAxis: { min: option.xAxis.min, max: option.xAxis.max },
+                    series: option.series.map(series => ({
+                        name: 'name' in series ? series.name : name, data: series.data,
+                    })),
+                } : option, {
                     notMerge: false,
                 });
             });
+            appliedLayout.current = { source: getChartOption, key };
             hasPendingDataRef.current = false;
         }
         catch (e) {
             console.warn('Chart update skipped:', e);
         }
-    }, [getChartOption]);
+    }, [getChartOption, name]);
     const scheduleChartUpdate = useCallback(() => {
         recordPerfEvent('LineChart.updateData');
         hasPendingDataRef.current = true;
@@ -389,11 +395,13 @@ const LineChart = forwardRef<LineChartRef, LineChartProps>(({ isActive = true, s
         pendingFrameRef.current = requestChartFrame(applyChartUpdate);
     }, [applyChartUpdate]);
     useEffect(() => {
+        clearPendingFrame();
+        appliedLayout.current = null;
         isActiveRef.current = isActive;
         if (isActive && hasPendingDataRef.current && !pendingFrameRef.current) {
             pendingFrameRef.current = requestChartFrame(applyChartUpdate);
         }
-    }, [applyChartUpdate, isActive]);
+    }, [applyChartUpdate, clearPendingFrame, isActive]);
     useImperativeHandle(ref, () => ({
         resize: (size) => {
             if (disposedRef.current)

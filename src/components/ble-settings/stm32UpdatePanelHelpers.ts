@@ -14,6 +14,7 @@ import type { Stm32FirmwareVersionStatus } from '../../types/ble';
 import { formatStm32FirmwareVersion } from './formatters';
 
 export type CachedStm32Package = {
+  packageSha256: string;
   releaseId: string;
   file: File;
 };

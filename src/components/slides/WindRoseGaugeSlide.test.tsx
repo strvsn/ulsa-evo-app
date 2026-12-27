@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Capacitor } from '@capacitor/core';
 import WindRoseGaugeSlide from './WindRoseGaugeSlide';
-import { calculateTrueWind } from '../../utils/trueWind';
+import { assessGnssMotion, calculateTrueWind } from '../../utils/trueWind';
 import type { WindReferenceNavigationState } from '../../hooks/useWindReferenceNavigation';
 
 const LEGACY_MOUNT_STORAGE_KEY = 'ulsa-evo.wind-sensor-mount-degrees.v1';
@@ -465,6 +465,40 @@ describe('WindRoseGaugeSlide', () => {
     })).toBeInTheDocument();
   });
 
+  it.each([
+    ['stale', {}, 5_001],
+    ['lowAccuracy', { speedAccuracyMps: 3.001 }, 200],
+    ['lowAccuracy', { accuracyAuthorization: 'reduced' }, 200],
+    ['denied', { authorization: 'denied' }, 200],
+    ['requesting', { speedMps: -1 }, 200],
+  ] as const)('hides the last GNSS speed for %s (%j) and restores fresh speed', (status, change, elapsed) => {
+    const { rerender } = render(<WindRoseGaugeSlide {...createProps()} />);
+    const button = screen.getByRole('button', { name: 'コンパスをオンにする' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    const gauge = screen.getByTestId('wind-rose-gauge');
+    expect(gauge).toHaveAttribute('data-ground-speed-mps', '5');
+
+    const live = navigationMock.state.gnssSample;
+    const now = 123_456 + elapsed;
+    navigationMock.state.gnssSample = { ...live, ...change };
+    navigationMock.state.gnssAssessment = assessGnssMotion(navigationMock.state.gnssSample, now, true,
+      { previousAssessment: navigationMock.state.gnssAssessment });
+    expect(navigationMock.state.gnssAssessment.status).toBe(status);
+    rerender(<WindRoseGaugeSlide {...createProps({ sampleTimestampMs: now })} />);
+    expect(gauge).toHaveAttribute('data-direction-reference', 'gnssPending');
+    expect(gauge).toHaveAttribute('data-ground-speed-mps', 'null');
+    expect(gauge).toHaveAttribute('data-speed', '2.34');
+
+    navigationMock.state.gnssSample = { ...live, timestampMs: now, speedMps: 0.2, courseDegrees: null };
+    navigationMock.state.gnssAssessment = assessGnssMotion(navigationMock.state.gnssSample, now);
+    navigationMock.state.headingTimestampMs = now;
+    rerender(<WindRoseGaugeSlide {...createProps({ sampleTimestampMs: now + 1 })} />);
+    expect(navigationMock.state.gnssAssessment.platformSpeedMps).toBe(0);
+    expect(gauge).toHaveAttribute('data-ground-speed-mps', '0.2');
+    expect(gauge).toHaveAttribute('data-direction-reference', 'trueWind');
+  });
+
   it('keeps the three-state control and native API absent outside Capacitor iOS', () => {
     nativeHeadingCapabilityMock.available = false;
     render(<WindRoseGaugeSlide {...createProps()} />);
@@ -498,6 +532,27 @@ describe('WindRoseGaugeSlide', () => {
       windSpeed: 2.34,
       windDirection: 73,
     }));
+  });
+
+  it.each(['heading', 'location'] as const)('checks ±3 s iOS %s alignment independently of GNSS freshness', (source) => {
+    const props = createProps();
+    const { rerender } = render(<WindRoseGaugeSlide {...props} />);
+    const button = screen.getByRole('button', { name: 'コンパスをオンにする' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    const stamp = 123_456;
+    for (const skew of [-3_000, -3_001, 3_000, 3_001]) {
+      const sampleTimestampMs = stamp - skew;
+      navigationMock.state.headingTimestampMs = source === 'heading' ? stamp : sampleTimestampMs;
+      navigationMock.state.gnssSample.timestampMs = source === 'location' ? stamp : sampleTimestampMs;
+      rerender(<WindRoseGaugeSlide {...props} sampleTimestampMs={sampleTimestampMs} />);
+      const aligned = Math.abs(skew) <= 3_000;
+      expect(screen.getByTestId('wind-rose-gauge'))
+        .toHaveAttribute('data-direction-reference', aligned ? 'trueWind' : 'gnssPending');
+      for (const hold of screen.getAllByRole('button', { name: /現在の風向風速を保存/ })) {
+        expect((hold as HTMLButtonElement).disabled).toBe(!aligned);
+      }
+    }
   });
 
   it('shows GNSS waiting without presenting an unqualified true-wind hold', () => {
@@ -542,6 +597,22 @@ describe('WindRoseGaugeSlide', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /現在GNSS補正中/ }))
       .toHaveAttribute('data-control-tone', 'success');
+  });
+
+  it('prevents capturing the preceding direction at zero and restores capture for a nonzero breeze', () => {
+    const { rerender } = render(<WindRoseGaugeSlide {...createProps({ windSpeed: 1 })} />);
+    fireEvent.click(screen.getByTestId('wind-rose-gauge'));
+    const capture = screen.getByRole('button', { name: 'ピークホールド1に現在の風向風速を保存' });
+    expect(capture).toBeEnabled();
+    rerender(<WindRoseGaugeSlide {...createProps({ windSpeed: 0 })} />);
+    expect(screen.getByTestId('wind-rose-gauge')).toHaveAttribute('data-has-wind-data', 'true');
+    expect(screen.getByTestId('wind-rose-gauge')).toHaveAttribute('data-has-wind-direction', 'false');
+    expect(capture).toBeDisabled();
+    fireEvent.click(capture);
+    expect(screen.getByTestId('wind-rose-gauge')).toHaveAttribute('data-peak-hold-count', '0');
+    rerender(<WindRoseGaugeSlide {...createProps({ windSpeed: 0.01 })} />);
+    expect(capture).toBeEnabled();
+    expect(screen.getByTestId('wind-rose-gauge')).toHaveAttribute('data-has-wind-direction', 'true');
   });
 
   it('renders a valid zero true-wind speed with an undefined direction', () => {
@@ -629,6 +700,39 @@ describe('WindRoseGaugeSlide', () => {
     expect(screen.getByTestId('wind-rose-gauge')).toHaveAttribute('data-speed', '1.25');
     expect(screen.getByTestId('wind-rose-gauge')).toHaveAttribute('data-direction', '270');
     expect(screen.getByTestId('wind-rose-gauge')).toHaveAttribute('data-sample-timestamp', '123456');
+  });
+
+  it('refreshes PiP when only the component or average changes', () => {
+    const props = createProps();
+    const { rerender } = render(<WindRoseGaugeSlide {...props} />);
+    rerender(<WindRoseGaugeSlide {...props} headingSpeed={0.81} />);
+    expect(windPipMock.options?.headingSpeed).toBe(0.81);
+    rerender(<WindRoseGaugeSlide {...props} headingSpeed={0.81} windSpeedAverage10m={2.17} />);
+    expect(windPipMock.options?.windSpeedAverage10m).toBe(2.17);
+  });
+
+  it('updates the PiP status without a wind measurement change', () => {
+    const props = createProps({ isActive: false, subscribeUnchangedDisplay: vi.fn() });
+    const { rerender } = render(<WindRoseGaugeSlide {...props} />);
+    rerender(<WindRoseGaugeSlide {...props} measurementNotice="低温警告" />);
+    expect(windPipMock.options).toMatchObject({
+      measurementNotice: '低温警告', windSpeed: props.windSpeed,
+      subscribeUnchangedDisplay: props.subscribeUnchangedDisplay,
+    });
+    rerender(<WindRoseGaugeSlide {...props} />);
+    expect(windPipMock.options?.measurementNotice).toBeUndefined();
+  });
+
+  it('forwards renewed receipt times even when a metric repeats the same value', () => {
+    const props = createProps({ isActive: false });
+    const times = { temperature: 51, soundSpeed: 52, headingSpeed: 53 };
+    const { rerender } = render(<WindRoseGaugeSlide {...props} telemetryReceivedAt={times} />);
+    for (const field of ['temperature', 'soundSpeed', 'headingSpeed'] as const) {
+      const updated = { ...times, [field]: times[field] + 100 };
+      rerender(<WindRoseGaugeSlide {...props} telemetryReceivedAt={updated} />);
+      expect(windPipMock.options?.telemetryReceivedAt).toEqual(updated);
+      times[field] = updated[field];
+    }
   });
 
   it('keeps the native PiP snapshot current while the carousel slide is inactive', () => {
@@ -726,7 +830,7 @@ describe('WindRoseGaugeSlide', () => {
     expect(screen.queryByText('真北基準')).not.toBeInTheDocument();
 
     rerender(<WindRoseGaugeSlide {...createProps({ onUnitCycle, windSpeedUnit: 'km/h' })} />);
-    expect(screen.getByText('8.4')).toBeInTheDocument();
+    expect(screen.getByText('8.42')).toBeInTheDocument();
     expect(screen.getByText('km/h')).toHaveClass('wind-rose-peak-hold-unit');
 
     fireEvent.click(screen.getByTestId('wind-rose-gauge'));

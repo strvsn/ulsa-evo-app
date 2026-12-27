@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { drawWindRoseCanvas } from './windRoseCanvasRenderer';
+import { drawWindRoseCanvas, drawWindRoseReadout } from './windRoseCanvasRenderer';
 import { WindRoseMotionModel, type WindRoseMotionFrame } from './windRoseMotionModel';
 import { normalizeDegrees, projectWindRosePoint } from './windRoseGaugeMath';
 import {
@@ -843,4 +843,22 @@ describe('drawWindRoseCanvas center metrics', () => {
       expect.not.stringMatching(/#FFB547|#7FE58A|#FF7FAF/),
     ]);
   });
+});
+
+it.each([
+  [0, 72, false, 'm/s', '--', '0.00'],
+  [0.01, 72, true, 'm/s', '72', '0.01'],
+  [0.02, -47, true, 'km/h', '313', '0.07'],
+  [0.03, 359.7, true, 'cm/s', '0', '3'],
+  [0.05, 123, false, 'm/s', '--', '0.05'],
+] as const)('paints current speed %s and direction %s independently of motion', (
+  speedMps, directionDegrees, valid, unit, bearing, speed,
+) => {
+  const context = createContext();
+  drawWindRoseReadout(context, { width: 320, height: 320, unit, theme: 'light', trueHeading: null,
+    hasCurrentWindData: true, hasCurrentWindDirection: valid, speedMps, directionDegrees });
+  const digits = (y: number) => vi.mocked(context.fillText).mock.calls
+    .filter(([text, , row]) => row === y && text !== '°').map(([text]) => text).join('');
+  expect(digits(160 - 22.4)).toBe(bearing);
+  expect(digits(160 + 22.4)).toBe(speed);
 });

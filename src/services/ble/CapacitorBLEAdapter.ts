@@ -7,25 +7,30 @@ import { createEmptySensorData } from './sensorDataDefaults';
 import { parseDeviceModeStatus } from './deviceModeStatus';
 import { parseCardLogDetailStatus } from './bleDataParser';
 import { logBLEDebug } from './bleLogger';
-import { readCapacitorBleCapabilitiesStatus, readCapacitorBleDeviceHealthStatus, readCapacitorBleDeviceInfo, readCapacitorBleDeviceModeStatus, readCapacitorBleDeviceResetStatus, readCapacitorBleI2cConfigStatus, readCapacitorBleLedBrightness, readCapacitorBleLedWindReactive, readCapacitorBleOtaControlStatus, readCapacitorBleSampleMetadataStatus, readCapacitorBleCardLogControlStatus, readCapacitorBleCardLogDetailStatus, readCapacitorBleCardLogSettingsStatus, readCapacitorBleCardStatus, readCapacitorBleStm32FirmwareVersion, readCapacitorBleStm32UpdateControlStatus, writeCapacitorBleI2cConfig, writeCapacitorBleLedBrightness, writeCapacitorBleLedWindReactive, writeCapacitorBleOtaControl, writeCapacitorBleStm32UpdateControl, writeCapacitorBleDeviceReset, writeCapacitorBleCardLogging, writeCapacitorBleCardLogSettings, } from './capacitorBleFeatureAccessors';
+import { readCapacitorBleCapabilitiesStatus, readCapacitorBleDeviceHealthStatus, readCapacitorBleDeviceInfo, readCapacitorBleProductSerial, readCapacitorBleDeviceModeStatus, readCapacitorBleDeviceResetStatus, readCapacitorBleI2cConfigStatus, readCapacitorBleLedBrightness, readCapacitorBleLedWindReactive, readCapacitorBleOtaControlStatus, readCapacitorBleSampleMetadataStatus, readCapacitorBleCardLogControlStatus, readCapacitorBleCardLogDetailStatus, readCapacitorBleCardLogSettingsStatus, readCapacitorBleCardStatus, readCapacitorBleStm32FirmwareVersion, readCapacitorBleStm32UpdateControlStatus, writeCapacitorBleI2cConfig, writeCapacitorBleLedBrightness, writeCapacitorBleLedWindReactive, writeCapacitorBleOtaControl, writeCapacitorBleStm32UpdateControl, writeCapacitorBleDeviceReset, writeCapacitorBleCardLogging, writeCapacitorBleCardLogSettings, } from './capacitorBleFeatureAccessors';
 import { startCapacitorBleSensorNotifications, stopCapacitorBleSensorNotifications, } from './capacitorBleSensorNotifications';
 import { recordPerfEvent } from '../../utils/renderPerfDiagnostics';
-import { CapacitorBleScanner } from './capacitorBleScanner';
+import { CAPACITOR_NFC_DUPLICATE_CHECK_MS, CapacitorBleScanner } from './capacitorBleScanner';
+import { readCapacitorShippingReport } from './shippingReportAccessors';
 import { normalizeCapacitorBleScanResult } from './capacitorBleScanResults';
 import { CapacitorBleDeviceIdentify } from './capacitorBleDeviceIdentify';
 import { readCapacitorBleRtcTimezoneStatus, writeCapacitorBleRtcTimezone, } from './capacitorBleRtcTimezoneAccessors';
 export { CAPACITOR_BLE_SCAN_DURATION_MS, CAPACITOR_BLE_SCAN_START_TIMEOUT_MS, } from './capacitorBleScanner';
 export class CapacitorBLEAdapter implements IBLEAdapter {
+    readonly optionalReadScheduling = 'serial' as const;
     private connectionState: BLEConnectionState = 'disconnected';
     private connectedDeviceId: string | null = null;
     private sensorData: SensorData = createEmptySensorData();
     private notificationCallback: ((event: SensorNotificationEvent) => void) | null = null;
     private sensorStatusCallback: SensorStatusCallback | null = null;
-    private disconnectCallback: (() => void) | null = null;
+    private connectionGeneration = 0;
+    private pendingConnect: Promise<void> | null = null;
+    private pendingDisconnect: Promise<void> | null = null;
     private sensorStatusPollInterval: ReturnType<typeof setInterval> | null = null;
     private sensorNotificationSession = 0;
-    private deviceModeNotificationActive = false;
-    private cardLogDetailNotificationActive = false;
+    private readonly optionalSubscriptions = new Map<string, {
+        started: boolean;
+    }>();
     private parseErrorCount = 0;
     private lastParseError: string | null = null;
     private scanner = new CapacitorBleScanner();
@@ -36,7 +41,7 @@ export class CapacitorBLEAdapter implements IBLEAdapter {
     async stopScan(): Promise<void> {
         await this.scanner.stop();
     }
-    async scanDevices(onDeviceFound?: (device: AppBLEDevice) => void): Promise<AppBLEDevice[]> {
+    async scanDevices(onDeviceFound?: (device: AppBLEDevice) => void, stopAfterRoutingId?: string): Promise<AppBLEDevice[]> {
         const devices: AppBLEDevice[] = [];
         const upsertDevice = (device: AppBLEDevice) => {
             const index = devices.findIndex((d) => d.deviceId === device.deviceId);
@@ -52,7 +57,8 @@ export class CapacitorBLEAdapter implements IBLEAdapter {
             const device = normalizeCapacitorBleScanResult(result);
             if (device)
                 upsertDevice(device);
-        });
+            return stopAfterRoutingId !== undefined && device?.routingId === stopAfterRoutingId;
+        }, stopAfterRoutingId === undefined ? undefined : CAPACITOR_NFC_DUPLICATE_CHECK_MS);
         return devices.sort((a, b) => (b.rssi ?? -999) - (a.rssi ?? -999));
     }
     async scanAndSelect(): Promise<AppBLEDevice | null> {
@@ -65,18 +71,40 @@ export class CapacitorBLEAdapter implements IBLEAdapter {
         }
         return null;
     }
-    async connect(deviceId: string, onDisconnect?: () => void): Promise<void> {
+    repairField?: IBLEAdapter['repairField'];
+    async readLinkHistory() {
+        if (!this.connectedDeviceId)
+            return null;
+        return BleClient.read(this.connectedDeviceId, SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS.LINK_HISTORY);
+    }
+    async connect(deviceId: string, onDisconnect?: (nativeCode?: string) => void): Promise<void> {
+        if (this.connectionState !== 'disconnected') {
+            throw new Error('現在の接続処理が終わってから、もう一度お試しください。');
+        }
+        const operation = this.connectNative(deviceId, onDisconnect);
+        this.pendingConnect = operation;
+        try {
+            await operation;
+        }
+        finally {
+            if (this.pendingConnect === operation)
+                this.pendingConnect = null;
+        }
+    }
+    private async connectNative(deviceId: string, onDisconnect?: (nativeCode?: string) => void): Promise<void> {
+        this.pendingDisconnect = null;
         this.connectionState = 'connecting';
-        this.disconnectCallback = onDisconnect ?? null;
+        const generation = ++this.connectionGeneration;
         try {
             await this.deviceIdentify.waitForIdle();
-            const onNativeDisconnect = (disconnectedId: string) => {
-                if (disconnectedId === deviceId) {
+            const onNativeDisconnect = (disconnectedId: string, code?: string) => {
+                if (generation === this.connectionGeneration && disconnectedId === deviceId) {
+                    this.connectionGeneration++;
                     this.connectionState = 'disconnected';
                     this.connectedDeviceId = null;
+                    this.pendingDisconnect = null;
                     this.clearLocalNotificationState();
-                    this.deviceModeNotificationActive = false;
-                    this.disconnectCallback?.();
+                    onDisconnect?.(code);
                 }
             };
             if (Capacitor.getPlatform() === 'ios') {
@@ -85,10 +113,15 @@ export class CapacitorBLEAdapter implements IBLEAdapter {
             else {
                 await BleClient.connect(deviceId, onNativeDisconnect);
             }
+            if (generation !== this.connectionGeneration)
+                return;
             this.connectionState = 'connected';
             this.connectedDeviceId = deviceId;
         }
         catch (error) {
+            if (generation !== this.connectionGeneration)
+                throw error;
+            this.connectionGeneration++;
             this.connectionState = 'disconnected';
             this.connectedDeviceId = null;
             throw error;
@@ -97,23 +130,44 @@ export class CapacitorBLEAdapter implements IBLEAdapter {
     async identifyDevice(deviceId: string): Promise<void> {
         return this.deviceIdentify.identify(deviceId);
     }
-    async disconnect(): Promise<void> {
-        if (!this.connectedDeviceId)
+    disconnect(): Promise<void> {
+        if (this.pendingDisconnect)
+            return this.pendingDisconnect;
+        const operation = this.disconnectNative(this.connectionGeneration).finally(() => {
+            if (this.pendingDisconnect === operation)
+                this.pendingDisconnect = null;
+        });
+        this.pendingDisconnect = operation;
+        return operation;
+    }
+    private async disconnectNative(generation: number): Promise<void> {
+        if (this.pendingConnect)
+            await this.pendingConnect.catch(() => undefined);
+        if (generation !== this.connectionGeneration || !this.connectedDeviceId)
             return;
         const deviceId = this.connectedDeviceId;
         this.connectionState = 'disconnecting';
-        try {
-            await this.stopCardLogDetailNotifications();
-            await this.stopDeviceModeNotifications();
-            await this.stopSensorNotifications();
-            await BleClient.disconnect(deviceId);
-        }
-        finally {
-            this.connectionState = 'disconnected';
-            this.connectedDeviceId = null;
-            this.deviceModeNotificationActive = false;
-            this.cardLogDetailNotificationActive = false;
-        }
+        await this.stopCardLogDetailNotifications();
+        if (generation !== this.connectionGeneration)
+            return;
+        await this.stopDeviceModeNotifications();
+        if (generation !== this.connectionGeneration)
+            return;
+        await this.stopSensorNotifications();
+        if (generation !== this.connectionGeneration)
+            return;
+        await BleClient.disconnect(deviceId);
+        if (generation !== this.connectionGeneration)
+            return;
+        this.connectionGeneration++;
+        this.connectionState = 'disconnected';
+        this.connectedDeviceId = null;
+        this.optionalSubscriptions.clear();
+    }
+    captureConnection(deviceId: string): () => boolean {
+        const generation = this.connectionGeneration;
+        return () => this.connectionGeneration === generation && this.connectedDeviceId === deviceId &&
+            this.connectionState === 'connected';
     }
     getConnectionState(): BLEConnectionState {
         return this.connectionState;
@@ -145,6 +199,7 @@ export class CapacitorBLEAdapter implements IBLEAdapter {
         }
     }
     private invalidateSensorNotificationSession(): void {
+        this.repairField = undefined;
         this.sensorNotificationSession++;
     }
     private clearLocalNotificationState(): void {
@@ -153,8 +208,7 @@ export class CapacitorBLEAdapter implements IBLEAdapter {
         this.sensorStatusCallback = null;
         this.clearSensorStatusPolling();
         this.resetSensorDataState();
-        this.deviceModeNotificationActive = false;
-        this.cardLogDetailNotificationActive = false;
+        this.optionalSubscriptions.clear();
     }
     private emitParsedSensorData(update: () => void, changedField: SensorFieldName): void {
         try {
@@ -186,6 +240,7 @@ export class CapacitorBLEAdapter implements IBLEAdapter {
         this.resetParseErrorStats();
         this.resetSensorDataState();
         return startCapacitorBleSensorNotifications({
+            installRepair: repair => { this.repairField = repair; },
             deviceId,
             emitParsedSensorData: (update, requiredField) => this.emitParsedSensorData(update, requiredField),
             updateSensorData: (patch) => {
@@ -216,13 +271,17 @@ export class CapacitorBLEAdapter implements IBLEAdapter {
         if (!this.connectedDeviceId)
             return;
         const deviceId = this.connectedDeviceId;
-        await stopCapacitorBleSensorNotifications(deviceId);
+        const session = this.sensorNotificationSession;
+        await stopCapacitorBleSensorNotifications(deviceId, () => session === this.sensorNotificationSession);
     }
     async getDeviceInfo(): Promise<DeviceInfo> {
         if (!this.connectedDeviceId) {
             throw new Error('デバイスが接続されていません');
         }
         return readCapacitorBleDeviceInfo(this.connectedDeviceId);
+    }
+    async getProductSerialNumber(): Promise<string | null> {
+        return this.connectedDeviceId ? readCapacitorBleProductSerial(this.connectedDeviceId) : null;
     }
     async getStm32FirmwareVersion(): Promise<Stm32FirmwareVersionStatus | null> {
         if (!this.connectedDeviceId) {
@@ -247,6 +306,12 @@ export class CapacitorBLEAdapter implements IBLEAdapter {
             return null;
         }
         return readCapacitorBleCapabilitiesStatus(this.connectedDeviceId);
+    }
+    async getShippingReport(isCurrent = () => this.connectionState === 'connected') {
+        const deviceId = this.connectedDeviceId;
+        if (!deviceId)
+            return null;
+        return readCapacitorShippingReport(deviceId, () => this.connectedDeviceId === deviceId && isCurrent());
     }
     async getLedBrightness(): Promise<LEDBrightnessStatus | null> {
         if (!this.connectedDeviceId) {
@@ -326,45 +391,55 @@ export class CapacitorBLEAdapter implements IBLEAdapter {
         }
         return readCapacitorBleCardLogDetailStatus(this.connectedDeviceId);
     }
-    async startCardLogDetailNotifications(callback: (status: CardLogDetailStatus) => void): Promise<boolean> {
-        if (!this.connectedDeviceId)
-            return false;
-        await this.stopCardLogDetailNotifications();
+    private async startOptionalNotification<T>(characteristic: string, parse: (value: DataView) => T, callback: (status: T) => void): Promise<boolean> {
         const deviceId = this.connectedDeviceId;
+        if (!deviceId || this.connectionState !== 'connected')
+            return false;
+        const previousStop = this.stopOptionalNotification(characteristic);
+        const owner = { started: false };
+        this.optionalSubscriptions.set(characteristic, owner);
+        const current = () => this.optionalSubscriptions.get(characteristic) === owner
+            && this.connectionState === 'connected' && this.connectedDeviceId === deviceId;
+        await previousStop;
+        if (!current())
+            return false;
+        owner.started = true;
         try {
-            await BleClient.startNotifications(deviceId, SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS.CARD_LOG_DETAIL, (value) => {
-                if (!this.cardLogDetailNotificationActive || this.connectedDeviceId !== deviceId)
+            await BleClient.startNotifications(deviceId, SERVICE_UUIDS.ULSA_WIND, characteristic, value => {
+                if (!current())
                     return;
                 try {
-                    callback(parseCardLogDetailStatus(value));
+                    callback(parse(value));
                 }
                 catch (error) {
-                    console.warn('[BLE] カードログ詳細Notify解析失敗:', error);
+                    console.warn('[BLE] 状態通知の解析失敗:', characteristic, error);
                 }
             });
-            if (this.connectedDeviceId !== deviceId || this.connectionState !== 'connected') {
-                await BleClient.stopNotifications(deviceId, SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS.CARD_LOG_DETAIL).catch(() => undefined);
-                return false;
-            }
-            this.cardLogDetailNotificationActive = true;
-            return true;
+            return current();
         }
         catch (error) {
-            this.cardLogDetailNotificationActive = false;
-            console.warn('[BLE] カードログ詳細Notify開始失敗:', error);
+            if (current()) {
+                await this.stopOptionalNotification(characteristic);
+                console.warn('[BLE] 状態通知の開始失敗:', characteristic, error);
+            }
             return false;
         }
     }
-    async stopCardLogDetailNotifications(): Promise<void> {
-        const deviceId = this.connectedDeviceId;
-        const wasActive = this.cardLogDetailNotificationActive;
-        this.cardLogDetailNotificationActive = false;
-        if (!deviceId || !wasActive)
+    private async stopOptionalNotification(characteristic: string): Promise<void> {
+        const owner = this.optionalSubscriptions.get(characteristic);
+        this.optionalSubscriptions.delete(characteristic);
+        if (!this.connectedDeviceId || !owner?.started)
             return;
         try {
-            await BleClient.stopNotifications(deviceId, SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS.CARD_LOG_DETAIL);
+            await BleClient.stopNotifications(this.connectedDeviceId, SERVICE_UUIDS.ULSA_WIND, characteristic);
         }
         catch { /* Optional cleanup may already have completed. */ }
+    }
+    startCardLogDetailNotifications(callback: (status: CardLogDetailStatus) => void): Promise<boolean> {
+        return this.startOptionalNotification(CHARACTERISTIC_UUIDS.CARD_LOG_DETAIL, parseCardLogDetailStatus, callback);
+    }
+    stopCardLogDetailNotifications(): Promise<void> {
+        return this.stopOptionalNotification(CHARACTERISTIC_UUIDS.CARD_LOG_DETAIL);
     }
     async getCardLogSettingsStatus(): Promise<CardLogSettingsStatus | null> {
         if (!this.connectedDeviceId) {
@@ -390,42 +465,11 @@ export class CapacitorBLEAdapter implements IBLEAdapter {
         }
         return readCapacitorBleDeviceModeStatus(this.connectedDeviceId);
     }
-    async startDeviceModeNotifications(callback: (status: DeviceModeStatus) => void): Promise<boolean> {
-        if (!this.connectedDeviceId) {
-            return false;
-        }
-        await this.stopDeviceModeNotifications();
-        const deviceId = this.connectedDeviceId;
-        try {
-            await BleClient.startNotifications(deviceId, SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS.DEVICE_MODE, (value) => {
-                try {
-                    callback(parseDeviceModeStatus(value));
-                }
-                catch (error) {
-                    console.warn('[BLE] ESP32モードNotify解析失敗:', error);
-                }
-            });
-            this.deviceModeNotificationActive = true;
-            return true;
-        }
-        catch (error) {
-            this.deviceModeNotificationActive = false;
-            console.warn('[BLE] ESP32モードNotify開始失敗:', error);
-            return false;
-        }
+    startDeviceModeNotifications(callback: (status: DeviceModeStatus) => void): Promise<boolean> {
+        return this.startOptionalNotification(CHARACTERISTIC_UUIDS.DEVICE_MODE, parseDeviceModeStatus, callback);
     }
-    async stopDeviceModeNotifications(): Promise<void> {
-        if (!this.connectedDeviceId || !this.deviceModeNotificationActive) {
-            this.deviceModeNotificationActive = false;
-            return;
-        }
-        try {
-            await BleClient.stopNotifications(this.connectedDeviceId, SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS.DEVICE_MODE);
-        }
-        catch { /* Optional cleanup may already have completed. */ }
-        finally {
-            this.deviceModeNotificationActive = false;
-        }
+    stopDeviceModeNotifications(): Promise<void> {
+        return this.stopOptionalNotification(CHARACTERISTIC_UUIDS.DEVICE_MODE);
     }
     async getI2cConfigStatus(): Promise<I2cConfigStatus | null> {
         if (!this.connectedDeviceId) {

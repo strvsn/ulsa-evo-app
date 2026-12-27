@@ -7,10 +7,15 @@ import { ULSA_DEVICE_NOT_FOUND_ERROR } from './scanMessages';
 import type { BLEConnectionState, BLEDeviceInfo } from './types';
 
 interface DeviceDiscoveryOptions {
+  connectionSessionRef: MutableRefObject<number>;
+  connectionState: BLEConnectionState;
+  setIdentifyingDeviceId: Dispatch<SetStateAction<string | null>>;
+  cancelRecovery: () => void;
   adapterRef: MutableRefObject<IBLEAdapter | null>;
   platformInfo: BLEPlatformInfo | null;
   scanSessionRef: MutableRefObject<number>;
   connectionInFlightRef: MutableRefObject<boolean>;
+  disconnectUncertainRef: MutableRefObject<boolean>;
   connectToDevice: (device: BLEDeviceInfo) => Promise<void>;
   setAvailableDevices: Dispatch<SetStateAction<BLEDeviceInfo[]>>;
   setConnectionState: Dispatch<SetStateAction<BLEConnectionState>>;
@@ -19,7 +24,8 @@ interface DeviceDiscoveryOptions {
 
 /** Owns discovery results, so a cancelled scan cannot overwrite a selected connection. */
 export const useBLEDeviceDiscovery = ({
-  adapterRef, platformInfo, scanSessionRef, connectionInFlightRef,
+  adapterRef, platformInfo, scanSessionRef, connectionInFlightRef, disconnectUncertainRef,
+  connectionSessionRef, connectionState, setIdentifyingDeviceId, cancelRecovery: cancel,
   connectToDevice, setAvailableDevices, setConnectionState, setError,
 }: DeviceDiscoveryOptions) => {
   const activeScanRef = useRef<number | null>(null);
@@ -29,7 +35,7 @@ export const useBLEDeviceDiscovery = ({
       setError('BLEが初期化されていません');
       return;
     }
-    if (connectionInFlightRef.current || activeScanRef.current !== null) return;
+    if (disconnectUncertainRef.current || connectionInFlightRef.current || activeScanRef.current !== null) return;
 
     const session = ++scanSessionRef.current;
     activeScanRef.current = session;
@@ -71,7 +77,8 @@ export const useBLEDeviceDiscovery = ({
     } finally {
       if (activeScanRef.current === session) activeScanRef.current = null;
     }
-  }, [adapterRef, platformInfo, scanSessionRef, connectionInFlightRef, connectToDevice, setAvailableDevices, setConnectionState, setError]);
+  }, [adapterRef, platformInfo, scanSessionRef, connectionInFlightRef, disconnectUncertainRef,
+    connectToDevice, setAvailableDevices, setConnectionState, setError]);
 
   const cancelScan = useCallback(async () => {
     const adapter = adapterRef.current;
@@ -90,5 +97,32 @@ export const useBLEDeviceDiscovery = ({
     }
   }, [adapterRef, platformInfo?.adapterType, scanSessionRef, connectionInFlightRef, setConnectionState, setError]);
 
-  return { scanAndConnect, cancelScan };
+  const identifyDevice = useCallback(async (device: BLEDeviceInfo) => {
+    const adapter = adapterRef.current;
+    cancel();
+    const identifySession = connectionSessionRef.current;
+    if (!adapter) {
+      setError('BLEが初期化されていません');
+      return;
+    }
+    if (disconnectUncertainRef.current || connectionInFlightRef.current || connectionState === 'connecting') {
+      return;
+    }
+
+    try {
+      setError(null);
+      setIdentifyingDeviceId(device.deviceId);
+      await adapter.identifyDevice(device.deviceId);
+    } catch (err) {
+      console.error('LED識別エラー:', err);
+      if (connectionSessionRef.current === identifySession) {
+        setError(normalizeBleUserMessage(err instanceof Error ? err.message : '') || 'LED識別に失敗しました');
+      }
+    } finally {
+      setIdentifyingDeviceId(null);
+    }
+  }, [adapterRef, cancel, connectionInFlightRef, connectionSessionRef, connectionState,
+    disconnectUncertainRef, setError, setIdentifyingDeviceId]);
+
+  return { scanAndConnect, cancelScan, identifyDevice };
 };

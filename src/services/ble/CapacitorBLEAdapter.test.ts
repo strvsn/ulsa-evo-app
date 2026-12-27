@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CAPACITOR_BLE_SCAN_START_TIMEOUT_MS, CapacitorBLEAdapter, } from './CapacitorBLEAdapter';
 import { CHARACTERISTIC_UUIDS, SERVICE_UUIDS } from './bleConstants';
+import { CAPACITOR_NFC_DUPLICATE_CHECK_MS } from './capacitorBleScanner';
 type ScanCallback = (result: {
     device?: {
         deviceId: string;
@@ -165,6 +166,121 @@ describe('CapacitorBLEAdapter', () => {
             vi.useRealTimers();
         }
     });
+    it('restarts the requested native field alone and preserves the iOS reason', async () => {
+        const adapter = new CapacitorBLEAdapter();
+        const callbacks = mockRequiredNotificationsOnly();
+        const lost = vi.fn();
+        await adapter.connect('a', lost);
+        const data = vi.fn();
+        await adapter.startSensorNotifications(data);
+        await adapter.repairField!('windSpeed', () => true);
+        expect(bleClientMock.stopNotifications).toHaveBeenCalledOnce();
+        callbacks.get(CHARACTERISTIC_UUIDS.APPARENT_WIND_SPEED)?.(uint16LE(123));
+        expect(data).toHaveBeenCalledOnce();
+        (capacitorDisconnectCallback as ((id: string, code: string) => void) | null)?.('a', '6');
+        expect(lost).toHaveBeenCalledWith('6');
+    });
+    it('owns one connection and one teardown on iOS', async () => {
+        const adapter = new CapacitorBLEAdapter();
+        const first = adapter.connect('a');
+        await expect(adapter.connect('b')).rejects.toThrow('接続');
+        await first;
+        await expect(adapter.connect('a')).rejects.toThrow('接続');
+        expect(bleClientMock.connect).toHaveBeenCalledOnce();
+        await Promise.all([adapter.disconnect(), adapter.disconnect()]);
+        expect(bleClientMock.disconnect).toHaveBeenCalledOnce();
+        expect(bleClientMock.disconnect).toHaveBeenCalledWith('a');
+        await adapter.connect('b');
+        await adapter.disconnect();
+    });
+    it('releases a connection that finishes after teardown was requested', async () => {
+        const adapter = new CapacitorBLEAdapter();
+        await Promise.all([adapter.connect('a'), adapter.disconnect()]);
+        expect(bleClientMock.disconnect).toHaveBeenCalledOnce();
+        expect(adapter.getConnectionState()).toBe('disconnected');
+    });
+    it('keeps a failed teardown retryable and prevents a new device taking ownership', async () => {
+        const adapter = new CapacitorBLEAdapter();
+        await adapter.connect('a');
+        bleClientMock.disconnect.mockRejectedValueOnce(new Error('timeout'));
+        await expect(adapter.disconnect()).rejects.toThrow('timeout');
+        await expect(adapter.connect('b')).rejects.toThrow('接続');
+        await adapter.disconnect();
+        expect(bleClientMock.disconnect).toHaveBeenLastCalledWith('a');
+        expect(bleClientMock.disconnect).toHaveBeenCalledTimes(2);
+    });
+    it('does not let interrupted teardown stop a new session on the same device', async () => {
+        const adapter = new CapacitorBLEAdapter();
+        await adapter.connect('a');
+        bleClientMock.startNotifications.mockResolvedValue(undefined);
+        await adapter.startCardLogDetailNotifications(vi.fn());
+        let release!: () => void;
+        bleClientMock.stopNotifications.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
+        const closing = adapter.disconnect();
+        capacitorDisconnectCallback?.('a');
+        await adapter.connect('a');
+        await adapter.startDeviceModeNotifications(vi.fn());
+        release();
+        await closing;
+        expect(bleClientMock.stopNotifications).toHaveBeenCalledOnce();
+        expect(adapter.getConnectionState()).toBe('connected');
+        await adapter.disconnect();
+        expect(bleClientMock.disconnect).toHaveBeenCalledOnce();
+    });
+    it('stops the six product sensor notifications in order even if one is already closed', async () => {
+        const adapter = new CapacitorBLEAdapter();
+        await adapter.connect('a');
+        bleClientMock.stopNotifications.mockRejectedValueOnce(new Error('already closed'));
+        await adapter.stopSensorNotifications();
+        expect(bleClientMock.stopNotifications.mock.calls).toEqual([
+            ['a', SERVICE_UUIDS.ENVIRONMENTAL_SENSING, CHARACTERISTIC_UUIDS.APPARENT_WIND_DIRECTION],
+            ['a', SERVICE_UUIDS.ENVIRONMENTAL_SENSING, CHARACTERISTIC_UUIDS.APPARENT_WIND_SPEED],
+            ['a', SERVICE_UUIDS.ENVIRONMENTAL_SENSING, CHARACTERISTIC_UUIDS.TEMPERATURE],
+            ['a', SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS.SOUND_SPEED],
+            ['a', SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS.HEADING_SPEED],
+            ['a', SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS.SENSOR_STATUS]
+        ]);
+        await adapter.disconnect();
+    });
+    it('cancels the old sensor stop loop when its connection ends', async () => {
+        const adapter = new CapacitorBLEAdapter();
+        await adapter.connect('a');
+        let release!: () => void;
+        bleClientMock.stopNotifications.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
+        const stopping = adapter.stopSensorNotifications();
+        capacitorDisconnectCallback?.('a');
+        await adapter.connect('a');
+        release();
+        await stopping;
+        expect(bleClientMock.stopNotifications).toHaveBeenCalledOnce();
+        await adapter.disconnect();
+    });
+    it('drops late wind samples from the replaced subscription but keeps the other fields', async () => {
+        const adapter = new CapacitorBLEAdapter();
+        const callbacks = mockRequiredNotificationsOnly();
+        const data = vi.fn();
+        await adapter.connect('a');
+        await adapter.startSensorNotifications(data);
+        const old = callbacks.get(CHARACTERISTIC_UUIDS.APPARENT_WIND_SPEED)!;
+        await adapter.repairField!('windSpeed', () => true);
+        old(uint16LE(123));
+        expect(data).not.toHaveBeenCalled();
+        callbacks.get(CHARACTERISTIC_UUIDS.APPARENT_WIND_SPEED)!(uint16LE(124));
+        callbacks.get(CHARACTERISTIC_UUIDS.APPARENT_WIND_DIRECTION)!(uint16LE(90));
+        expect(data).toHaveBeenCalledTimes(2);
+        await adapter.disconnect();
+    });
+    it('ignores late native link loss for an earlier connection to the same ID', async () => {
+        const adapter = new CapacitorBLEAdapter();
+        await adapter.connect('a');
+        const old = capacitorDisconnectCallback;
+        old?.('a');
+        const current = vi.fn();
+        await adapter.connect('a', current);
+        old?.('a');
+        expect(adapter.getConnectionState()).toBe('connected');
+        expect(current).not.toHaveBeenCalled();
+    });
     it('keeps iOS connection failures disconnected without starting notifications', async () => {
         bleClientMock.connect.mockRejectedValueOnce(new Error('Connection timeout'));
         const adapter = new CapacitorBLEAdapter();
@@ -240,6 +356,35 @@ describe('CapacitorBLEAdapter', () => {
         ]);
         expect(bleClientMock.stopLEScan).toHaveBeenCalledTimes(2);
         vi.useRealTimers();
+    });
+    it('returns all distinct devices sharing an advertised NFC serial after the short duplicate window', async () => {
+        vi.useFakeTimers();
+        try {
+            let onResult!: ScanCallback;
+            bleClientMock.requestLEScan.mockImplementation(async (_options: unknown, callback: ScanCallback) => {
+                void _options;
+                onResult = callback;
+            });
+            const advertisement = (deviceId: string) => ({
+                device: { deviceId, name: 'ULSA EVO #7' },
+                serviceData: { '181A': dataViewFromBytes(7, 0, ...Array(12).fill(0), 0x1a, 0x2b, 0x3c, 0x4d, 0x5e, 0x6f) },
+            });
+            const adapter = new CapacitorBLEAdapter();
+            const scan = adapter.scanDevices(undefined, '1a2b3c4d5e6f');
+            await vi.advanceTimersByTimeAsync(0);
+            onResult(advertisement('device-a'));
+            await vi.advanceTimersByTimeAsync(CAPACITOR_NFC_DUPLICATE_CHECK_MS / 2);
+            onResult(advertisement('device-b'));
+            await vi.advanceTimersByTimeAsync(CAPACITOR_NFC_DUPLICATE_CHECK_MS / 2);
+            await expect(scan).resolves.toEqual([
+                expect.objectContaining({ deviceId: 'device-a', routingId: '1a2b3c4d5e6f' }),
+                expect.objectContaining({ deviceId: 'device-b', routingId: '1a2b3c4d5e6f' })
+            ]);
+            expect(bleClientMock.stopLEScan).toHaveBeenCalledTimes(2);
+        }
+        finally {
+            vi.useRealTimers();
+        }
     });
     it('reads the connected device RSSI through the native Capacitor API', async () => {
         const adapter = new CapacitorBLEAdapter();
@@ -465,11 +610,9 @@ describe('CapacitorBLEAdapter', () => {
         ];
         updates.forEach(([uuid, value]) => callbacks.get(uuid)!(value));
         expect(onData).toHaveBeenCalledTimes(updates.length);
-        expect(callbacks.has(CHARACTERISTIC_UUIDS.WIND_AXIS_SPEEDS)).toBe(false);
         expect(onData).toHaveBeenLastCalledWith(expect.objectContaining({
             changedField: 'temperature', latestSnapshot: expect.objectContaining({
                 windDirection: 43, windSpeed: 3, temperature: 24.6, soundSpeed: 344.2,
-                windSpeedA: null, windSpeedB: null,
             }),
         }));
         await adapter.disconnect();
@@ -575,6 +718,49 @@ describe('CapacitorBLEAdapter', () => {
         });
         await adapter.disconnect();
     });
+    describe('iOS optional notification ownership', () => {
+        for (const characteristic of ['DeviceMode', 'CardLogDetail'] as const) {
+            const start = `start${characteristic}Notifications` as const;
+            const stop = `stop${characteristic}Notifications` as const;
+            const sample = () => characteristic === 'DeviceMode'
+                ? dataViewFromBytes(1, 3, 0x03, 1) : createCardLogDetailStatus(true);
+            it(`rejects old ${characteristic} callbacks after same-ID reconnect and replacement`, async () => {
+                const adapter = new CapacitorBLEAdapter();
+                const callbacks: NotificationCallback[] = [];
+                bleClientMock.startNotifications.mockImplementation(async (_id, _s, _c, cb) => { void _id; void _s; void _c; callbacks.push(cb); });
+                await adapter.connect('a');
+                const stale = vi.fn();
+                await adapter[start](stale);
+                capacitorDisconnectCallback?.('a');
+                await adapter.connect('a');
+                await adapter[start](stale);
+                const live = vi.fn();
+                await adapter[start](live);
+                callbacks.forEach(cb => cb(sample()));
+                expect(stale).not.toHaveBeenCalled();
+                expect(live).toHaveBeenCalledOnce();
+                await adapter[stop]();
+                callbacks[2](sample());
+                expect(live).toHaveBeenCalledOnce();
+                await adapter.disconnect();
+            });
+            it(`discards late ${characteristic} success after a stop during subscription`, async () => {
+                const adapter = new CapacitorBLEAdapter();
+                await adapter.connect('a');
+                let finish!: () => void;
+                bleClientMock.startNotifications.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+                const pending = adapter[start](vi.fn());
+                await Promise.resolve();
+                const stopping = adapter[stop]();
+                finish();
+                expect(await pending).toBe(false);
+                await stopping;
+                await adapter[stop]();
+                expect(bleClientMock.stopNotifications).toHaveBeenCalledOnce();
+                await adapter.disconnect();
+            });
+        }
+    });
     it('subscribes to Capacitor device mode notifications', async () => {
         const callbacks = new Map<string, NotificationCallback>();
         bleClientMock.startNotifications.mockImplementation(async (_deviceId: string, serviceUuid: string, characteristicUuid: string, callback: NotificationCallback) => {
@@ -622,6 +808,86 @@ describe('CapacitorBLEAdapter', () => {
         expect(onStatus).toHaveBeenCalledTimes(1);
         expect(bleClientMock.stopNotifications).toHaveBeenCalledWith('device-a', SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS.CARD_LOG_DETAIL);
         await adapter.disconnect();
+    });
+    describe.each(['OTA_CONTROL', 'STM32_UPDATE_CONTROL'] as const)('%s physical authorization', (key) => {
+        const reply = (op: number, result: number, flags: number, protocol = 3) => {
+            const data = new DataView(new ArrayBuffer(50));
+            data.setUint8(0, protocol);
+            data.setUint8(1, op);
+            data.setUint8(2, result);
+            data.setUint8(5, flags);
+            data.setUint32(14, flags & 0x10 ? 60 : 0, true);
+            data.setUint8(18, 123);
+            data.setUint8(19, 16);
+            data.setUint8(22, 11);
+            new Uint8Array(data.buffer, 23).set(new TextEncoder().encode('ULSA-LAB-ONLY123192.168.4.1'));
+            return data;
+        };
+        const run = async (responses: DataView[], op: 'preparePortal' | 'stopOrCancel' = 'preparePortal') => {
+            vi.useFakeTimers();
+            const adapter = new CapacitorBLEAdapter();
+            try {
+                await adapter.connect('device-a');
+                let index = 0;
+                bleClientMock.read.mockImplementation(async () => responses[Math.min(index++, responses.length - 1)]);
+                const started = Date.now();
+                const pending = key === 'OTA_CONTROL'
+                    ? adapter.writeOtaControl(op)
+                    : adapter.writeStm32UpdateControl(op, { target: 'F411', releaseTag: 'test-r29', expectedNodeId: 123 });
+                const settled = pending.then(status => ({ status, elapsed: Date.now() - started }));
+                await vi.advanceTimersByTimeAsync(5300);
+                const { status, elapsed } = await settled;
+                expect(bleClientMock.write).toHaveBeenCalledTimes(1);
+                expect(bleClientMock.write).toHaveBeenCalledWith('device-a', SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS[key], expect.any(DataView));
+                expect((bleClientMock.write.mock.calls[0][3] as DataView).getUint8(0)).toBe(op === 'preparePortal' ? 1 : 3);
+                expect(bleClientMock.writeWithoutResponse).not.toHaveBeenCalled();
+                expect(bleClientMock.read).toHaveBeenCalledWith('device-a', SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS[key]);
+                return { status, reads: index, elapsed };
+            }
+            finally {
+                await adapter.disconnect();
+                vi.useRealTimers();
+            }
+        };
+        it.each(['ios', 'android'])('returns the first v3 READ+7 as pending, never as a grant (%s)', async (platform) => {
+            capacitorMock.getPlatform.mockReturnValue(platform);
+            const { status, reads, elapsed } = await run([reply(0, 7, 0x10)]);
+            expect(reads).toBe(1);
+            expect(elapsed).toBeLessThan(1000);
+            expect(status).toMatchObject({
+                protocolVersion: 3, lastOp: 'read', result: 'authorizationRequired', remainingSeconds: 60,
+                physicalAuthRequired: true, physicalAuthGranted: false, hasCredentials: false, password: '', token: '',
+            });
+        });
+        it('continues through queued, busy and an ungranted idle READ until confirmed pending', async () => {
+            const { status, reads } = await run([
+                reply(1, 1, 0), reply(1, 2, 0), reply(0, 0, 0), reply(0, 7, 0x10)
+            ]);
+            expect(reads).toBe(4);
+            expect(status).toMatchObject({ result: 'authorizationRequired', physicalAuthGranted: false, hasCredentials: false });
+        });
+        it('does not accept a legacy READ, missing pending flag or contradictory grant as v3 pending', async () => {
+            const noTime = reply(0, 7, 0x10);
+            noTime.setUint32(14, 0, true);
+            const uploaded = reply(0, 7, 0x10);
+            uploaded.setUint32(6, 1, true);
+            const { status, reads } = await run([
+                reply(0, 7, 0x10, 2), reply(0, 7, 0), reply(0, 7, 0x30), reply(0, 7, 0x14),
+                reply(0, 7, 0x50), reply(0, 7, 0x90), noTime, uploaded, reply(1, 8, 0)
+            ]);
+            expect(reads).toBe(9);
+            expect(status).toMatchObject({ result: 'authorizationExpired', physicalAuthGranted: false, hasCredentials: false });
+        });
+        it('does not turn queued or a later success without authorization into a grant', async () => {
+            const { status, reads } = await run([reply(1, 1, 0), reply(1, 2, 0), reply(1, 0, 0)]);
+            expect(reads).toBe(3);
+            expect(status).toMatchObject({ lastOp: 'preparePortal', result: 'ok', physicalAuthGranted: false, hasCredentials: false });
+        });
+        it('keeps polling a cancel request when the preceding prepare is still pending', async () => {
+            const { status, reads } = await run([reply(0, 7, 0x10), reply(3, 1, 0), reply(3, 0, 0)], 'stopOrCancel');
+            expect(reads).toBe(3);
+            expect(status).toMatchObject({ lastOp: 'stopOrCancel', result: 'ok', physicalAuthGranted: false });
+        });
     });
     it('writes Capacitor I2C config commands and returns the parsed final status', async () => {
         vi.useFakeTimers();

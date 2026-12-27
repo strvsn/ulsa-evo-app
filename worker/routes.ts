@@ -48,6 +48,7 @@ const stm32ReleaseResponse = (request: Request, entry: Stm32CatalogEntry, index:
   assetName: entry.assetName,
   target: entry.target,
   version: entry.version,
+  firmwareRevision: entry.firmwareRevision,
   releaseTag: entry.releaseTag,
   buildProfile: entry.buildProfile,
   rdpPolicy: entry.rdpPolicy,

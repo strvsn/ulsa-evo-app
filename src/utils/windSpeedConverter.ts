@@ -1,3 +1,4 @@
+import { reportPreferenceWrite } from './preferenceNotice';
 /**
  * 風速単位の型定義
  */
@@ -25,6 +26,15 @@ export const convertWindSpeed = (valueInMs: number, targetUnit: WindSpeedUnit): 
 };
 
 /**
+ * Match the precision of the dashboard cards after converting units.
+ */
+export const displaySpeedMps = (value: number | null): number | null =>
+  value !== null && Number.isFinite(value) ? Number(value.toFixed(2)) : null;
+
+export const formatLiveSpeed = (mps: number, unit: WindSpeedUnit): string =>
+  convertWindSpeed(mps, unit).toFixed(unit === 'cm/s' ? 0 : 2);
+
+/**
  * 風速単位を次の単位に切り替える
  */
 export const getNextWindSpeedUnit = (currentUnit: WindSpeedUnit): WindSpeedUnit => {
@@ -50,8 +60,8 @@ export const storeWindSpeedUnitPreference = (unit: WindSpeedUnit): void => {
 
   try {
     window.localStorage.setItem(WIND_SPEED_UNIT_STORAGE_KEY, unit);
+    reportPreferenceWrite(WIND_SPEED_UNIT_STORAGE_KEY, true);
   } catch {
-    // Storage can be unavailable under private browsing or an app policy.
-    // The in-memory selection remains usable for the current session.
+    reportPreferenceWrite(WIND_SPEED_UNIT_STORAGE_KEY, false);
   }
 };

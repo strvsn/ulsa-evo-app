@@ -23,7 +23,7 @@ describe('ReferenceWindSpeedWindow', () => {
     expect(window.getObservedMax(2_501)).toBeNull();
   });
 
-  it('retains a full ten minutes at the supported 50 Hz source rate', () => {
+  it('retains a full ten minutes of densely spaced samples', () => {
     const window = new ReferenceWindSpeedWindow();
     for (let index = 0; index < 30_000; index++) {
       window.push(index === 0 ? 10 : 1, 1_000 + index * 20);
@@ -77,7 +77,20 @@ describe('ReferenceWindSpeedWindow', () => {
     expect(window.getAverage(11_000)).toBeNull();
   });
 
-  it('reserves enough slots for 50 Hz plus a timing margin', () => {
+  it('reserves extra capacity for timing variations', () => {
     expect(MAX_REFERENCE_WIND_SAMPLES).toBeGreaterThan(30_000);
   });
+});
+
+it('labels startup, expires a known gap and resets coverage on a new session', () => {
+  const window = new ReferenceWindSpeedWindow();
+  window.push(0, 1000);
+  expect(window.coverageLabel(2000)).toBe('1秒経過');
+  window.push(NaN, 3000);
+  for (let t = 4000; t <= 601000; t += 1000) window.push(2, t);
+  expect(window.coverageLabel(601000)).toBe('一部欠測');
+  window.push(2, 603001);
+  expect(window.coverageLabel(603001)).toBeUndefined();
+  window.clear();
+  expect(window.coverageLabel(603002)).toBeUndefined();
 });

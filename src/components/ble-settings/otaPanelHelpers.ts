@@ -3,10 +3,35 @@ import type { Esp32OtaHttpStatus, Esp32OtaSession } from '../../services/ota/esp
 import type { Esp32FirmwareReleaseOption } from '../../services/ota/firmwareReleaseCatalog';
 import type { NativeSoftApJoinResult } from '../../services/ota/nativeSoftAp';
 
+export const WIFI_JOIN_INSTRUCTION = 'Wi-Fi接続の確認画面で「接続」を選んでください。';
+
 export type CachedFirmware = {
   releaseId: string;
+  digest?: string;
+  checkedLegacyTag?: string;
   file: File;
   identity?: import('../../services/ota/esp32FirmwareIdentity').Esp32FirmwareArtifactIdentity;
+};
+
+// The Worker publishes only canonical Demo tags. Keep the older, unversioned
+// firmware.bin route separate from Initial and from all tagged releases.
+export const requiresDemoIdentity = (release: Esp32FirmwareReleaseOption): boolean =>
+  release.assetName !== 'firmware.bin' || typeof release.tagName !== 'string' ||
+  !/^esp32-fw-(?:stable|[0-9]{8}(?:[0-9]{6})?)$/.test(release.tagName);
+
+export const matchesCachedFirmware = (
+  cached: CachedFirmware | null, release: Esp32FirmwareReleaseOption | null, initial: boolean,
+): boolean => {
+  if (!release || !cached || cached.releaseId !== release.id || cached.file.size !== release.size ||
+      !release.firmwareSha256 || !/^[a-f0-9]{64}$/i.test(release.firmwareSha256) ||
+      cached.digest !== release.firmwareSha256) return false;
+  if (!initial && !requiresDemoIdentity(release)) {
+    return !cached.identity && cached.checkedLegacyTag === release.tagName;
+  }
+  const id = cached.identity;
+  return release.assetName === 'ulsa-evo-esp32-demo-firmware.bin' &&
+    id?.profile === 'demo' && !id.dirty && id.sha256 === release.firmwareSha256.toLowerCase() &&
+    release.tagName === 'esp32-fw-v' + id.version + '-r' + id.revision;
 };
 
 export type OtaConnectionPhase =
@@ -25,6 +50,7 @@ export const toSession = (status: OtaControlStatus | null): Esp32OtaSession | nu
     password: status.password,
     token: status.token,
     ip: status.ip,
+    ...(status.recoveryPortal ? { sessionOrigin: 'recovery' as const } : {}),
     nodeId: status.nodeId,
   };
 };
@@ -42,13 +68,12 @@ export const describeJoinResult = (result: NativeSoftApJoinResult | null): strin
 
 export const getFirmwareCatalogErrorMessage = (
   error: unknown,
-  subject = 'ESP32 firmware release'
+  subject: '配布情報' | '更新データ' = '配布情報'
 ): string => {
-  const detail = error instanceof Error ? error.message : `${subject}取得に失敗しました`;
-  if (/unexpected token|not valid json|<!doctype|<html|import\s*\{/i.test(detail)) {
-    return `${subject}の配布情報を読み込めませんでした。配布API設定を確認してください`;
+  if (error instanceof TypeError && /fetch|network|load failed|internet/i.test(error.message)) {
+    return `${subject}を取得できません。インターネット接続を確認して、もう一度お試しください。`;
   }
-  return `${detail}。配布設定を確認してください`;
+  return `${subject}の取得に失敗しました。時間をおいてもう一度お試しください。`;
 };
 
 export const describeCachedFirmware = (
@@ -131,6 +156,9 @@ export const validatePhysicalAuthorizationStatus = (
   status: OtaControlStatus | null
 ): string | null => {
   if (!status) return 'ESP32から物理認可状態を取得できませんでした';
+  if (status.protocolVersion !== 2 && status.protocolVersion !== 3) {
+    return 'この本体の更新方式には対応していません。';
+  }
   if (status.reservedFlagSet) return 'ESP32 OTA Controlの予約flagが設定されています';
   if (status.physicalAuthRequired && status.hasCredentials) {
     return 'ESP32が認可前に更新用Wi-Fi情報を返しました';
@@ -205,14 +233,38 @@ export const describeNodeIdDifference = (
   { label: '現在', value: observedNodeId },
 ]);
 
+// Inactive portals also report zero seconds while the access point starts.
+export const nativePortalBlockReason = (status: Esp32OtaHttpStatus | null): string | null => {
+  if (status?.updating) return '本体は更新中です。電源を切らずにお待ちください。';
+  if (status?.error) return '本体の更新準備を確認できません。更新モードを確認してください。';
+  if (status?.portalActive && status.remainingSeconds !== undefined &&
+      (!Number.isInteger(status.remainingSeconds) || status.remainingSeconds <= 0)) {
+    return '更新用Wi-Fiの有効期限を確認できません。更新の準備からやり直してください。';
+  }
+  return null;
+};
+
 export const isPortalStatusReadyForSession = (
   status: Esp32OtaHttpStatus | null,
   session: Esp32OtaSession
 ): boolean =>
   Boolean(
     status &&
-      (status.portalActive || status.updating) &&
+      status.portalActive === true && status.updating === false &&
+      (status.error == null || status.error === '') &&
+      (status.state === undefined || status.state === 'Portal Active' || status.state === 'ready') &&
+      (status.appDriven === undefined || status.appDriven === (session.sessionOrigin !== 'recovery')) &&
+      (status.recoveryPortal === undefined || status.recoveryPortal === (session.sessionOrigin === 'recovery')) &&
+      (status.remainingSeconds === undefined || (Number.isInteger(status.remainingSeconds) &&
+        status.remainingSeconds > 0 && status.remainingSeconds <= 300)) &&
+      (status.purpose === undefined || status.purpose === 'esp32_ota') &&
+      (status.sessionOrigin === undefined || status.sessionOrigin === (session.sessionOrigin ?? 'ble')) &&
+      (status.targetProfile == null || status.targetProfile === 'demo') &&
+      (session.sessionOrigin === 'initial_setup' || ((status.initialSetup === undefined || status.initialSetup === false) &&
+        (status.firmwareProfile === undefined || status.firmwareProfile === 'demo'))) &&
       portalStatusSsidMatchesSession(status, session) &&
       (session.sessionOrigin !== 'initial_setup' ||
-        (status.initialSetup === true && status.firmwareProfile === 'initial'))
+        (status.initialSetup === true && status.firmwareProfile === 'initial' &&
+          status.sessionOrigin === 'initial_setup' && status.purpose === 'esp32_ota' &&
+          status.targetProfile === 'demo' && status.remainingSeconds !== undefined))
   );

@@ -7,6 +7,8 @@ import { formatCompactXAxisTimestampMs, formatXAxisTimestamp, formatXAxisTimesta
 import { NumericRingBuffer, RingBuffer } from '../../utils/RingBuffer';
 import { DEFAULT_ULSA_THEME_INDEX } from '../../constants/themes';
 import { formatYAxisLabel } from './lineChartConfig';
+import { createEmptySensorData } from '../../services/ble/sensorDataDefaults';
+import type { DisplaySampleListener } from '../../hooks/ble/types';
 const chartMock = vi.hoisted(() => {
     const instance = {
         clear: vi.fn(),
@@ -42,8 +44,6 @@ vi.mock('echarts-for-react', async () => {
 });
 interface LineChartSample {
     windSpeed: number;
-    windSpeedA?: number;
-    windSpeedB?: number;
     windDirection: number;
     temperature: number;
     soundSpeed: number;
@@ -80,8 +80,6 @@ const createLineChartProps = (options: {
             timestamp: '12:34:56',
         }];
     const windSpeedBuffer = new NumericRingBuffer(capacity);
-    const windSpeedABuffer = new NumericRingBuffer(capacity);
-    const windSpeedBBuffer = new NumericRingBuffer(capacity);
     const windDirectionBuffer = new NumericRingBuffer(capacity);
     const temperatureBuffer = new NumericRingBuffer(capacity);
     const soundSpeedBuffer = new NumericRingBuffer(capacity);
@@ -89,8 +87,6 @@ const createLineChartProps = (options: {
     const timestampMsBuffer = new RingBuffer<number>(capacity);
     samples.forEach((sample) => {
         windSpeedBuffer.push(sample.windSpeed);
-        windSpeedABuffer.push(sample.windSpeedA ?? Number.NaN);
-        windSpeedBBuffer.push(sample.windSpeedB ?? Number.NaN);
         windDirectionBuffer.push(sample.windDirection);
         temperatureBuffer.push(sample.temperature);
         soundSpeedBuffer.push(sample.soundSpeed);
@@ -102,8 +98,6 @@ const createLineChartProps = (options: {
         timeScale: '10s' as const,
         chartScaleMode: 'fixed' as const,
         windSpeedBufferRef: { current: windSpeedBuffer },
-        windSpeedABufferRef: { current: windSpeedABuffer },
-        windSpeedBBufferRef: { current: windSpeedBBuffer },
         windDirectionBufferRef: { current: windDirectionBuffer },
         temperatureBufferRef: { current: temperatureBuffer },
         soundSpeedBufferRef: { current: soundSpeedBuffer },
@@ -141,6 +135,65 @@ describe('chart lifecycle', () => {
         expect(chartMock.instance.resize).toHaveBeenCalledTimes(1);
         unmount();
         expect(chartMock.instance.dispose).toHaveBeenCalledTimes(1);
+    });
+    it.each(['windSpeed', 'temperature', 'soundSpeed'] as const)('discards the last %s gauge reading across a disconnect and a new subscription', selectedGauge => {
+        let listener!: DisplaySampleListener;
+        const subscribe = (callback: DisplaySampleListener) => { listener = callback; return vi.fn(); };
+        const props = { selectedGauge, windSpeedUnit: 'm/s' as const,
+            temperature: null, soundSpeed: null, windSpeed: null };
+        const { rerender } = render(<GaugeChart {...props} subscribeDisplaySamples={subscribe}/>);
+        const latestSample = { ...createEmptySensorData(), windSpeed: 2, temperature: 26, soundSpeed: 344 };
+        const frame = { latestSample, standardFieldReceivedAt: {}, lastStandardReceivedAt: null };
+        listener(frame);
+        const value = () => chartMock.instance.setOption.mock.lastCall?.[0].series[0].detail.formatter();
+        expect(value()).not.toContain('--');
+        const renderedText = () => {
+            const option = chartMock.renderProps.at(-1)?.option as {
+                series: {
+                    detail: {
+                        formatter: () => string;
+                    };
+                }[];
+            };
+            return option.series[0].detail.formatter();
+        };
+        rerender(<GaugeChart {...props}/>);
+        expect(renderedText()).toContain('--');
+        rerender(<GaugeChart {...props} subscribeDisplaySamples={subscribe}/>);
+        expect(renderedText()).toContain('--');
+        listener(frame);
+        expect(value()).not.toContain('--');
+    });
+    it('patches the exact arc, rounded text and accessible label independently across missing samples', () => {
+        let listener: DisplaySampleListener;
+        const subscribe = (callback: DisplaySampleListener) => {
+            listener = callback;
+            return () => { };
+        };
+        const send = (soundSpeed: number) => listener({
+            latestSample: { ...createEmptySensorData(), soundSpeed },
+            standardFieldReceivedAt: {}, lastStandardReceivedAt: null,
+        });
+        const props = { selectedGauge: 'soundSpeed' as const, windSpeedUnit: 'm/s' as const,
+            temperature: null, soundSpeed: null, windSpeed: null, subscribeDisplaySamples: subscribe };
+        const { rerender } = render(<GaugeChart {...props}/>);
+        const calls = chartMock.instance.setOption.mock.calls;
+        send(346.01);
+        expect(calls[0][0].series[0].axisLine).toBeDefined();
+        send(346.01);
+        expect(calls).toHaveLength(1);
+        send(346.02);
+        expect(calls[1][0]).toEqual({ series: [{ data: [{ value: 346.02, name: '音速' }] }] });
+        send(346.1);
+        expect(calls[2][0].aria.label.description).toContain('346.1 m/s');
+        expect(calls[2][0].series[0].detail.formatter()).toContain('{digit|1}');
+        send(Number.NaN);
+        expect(calls[3][0].series[0].detail.formatter()).toBe('{value|--}');
+        send(346.1);
+        expect(calls[4][0].aria.label.description).toContain('346.1 m/s');
+        rerender(<GaugeChart {...props} soundSpeedMax={380}/>);
+        send(346.1);
+        expect(calls[5][0].series[0].max).toBe(380);
     });
     it('ignores GaugeChart resizes after imperative dispose', () => {
         const ref = createRef<GaugeChartRef>();
@@ -296,7 +349,7 @@ describe('chart lifecycle', () => {
             triggerOn: 'mousemove|click',
         });
     });
-    it('reuses static LineChart option fragments across live data updates', () => {
+    it('reuses static LineChart option fragments across live data updates without resending them', () => {
         const ref = createRef<LineChartRef>();
         const props = createLineChartProps();
         render(<LineChart ref={ref} {...props}/>);
@@ -329,29 +382,48 @@ describe('chart lifecycle', () => {
                 areaStyle: object;
             }>;
         };
+        const initial = chartMock.renderProps.at(-1)?.option as typeof firstOption;
+        expect(firstOption.xAxis.axisLine).toBe(initial.xAxis.axisLine);
+        expect(getPrimaryYAxis(firstOption.yAxis).axisLine).toBe(getPrimaryYAxis(initial.yAxis).axisLine);
+        expect(getPrimaryYAxis(firstOption.yAxis).splitLine).toBe(getPrimaryYAxis(initial.yAxis).splitLine);
+        expect(firstOption.series[0].lineStyle).toBe(initial.series[0].lineStyle);
+        expect(firstOption.series[0].areaStyle).toBe(initial.series[0].areaStyle);
         const secondOption = chartMock.instance.setOption.mock.calls[1][0] as {
             xAxis: {
-                axisLine: object;
-            };
-            yAxis: {
-                axisLine: object;
-                splitLine: object;
+                min: number;
+                max: number;
             };
             series: Array<{
                 data: Array<[
                     number,
                     number
                 ]>;
-                lineStyle: object;
-                areaStyle: object;
             }>;
         };
-        expect(secondOption.xAxis.axisLine).toBe(firstOption.xAxis.axisLine);
-        expect(secondOption.yAxis.axisLine).toBe(firstOption.yAxis.axisLine);
-        expect(secondOption.yAxis.splitLine).toBe(firstOption.yAxis.splitLine);
-        expect(secondOption.series[0].lineStyle).toBe(firstOption.series[0].lineStyle);
-        expect(secondOption.series[0].areaStyle).toBe(firstOption.series[0].areaStyle);
+        expect(firstOption.xAxis.axisLine).toBeDefined();
+        expect(getPrimaryYAxis(firstOption.yAxis).splitLine).toBeDefined();
+        expect(firstOption.series[0].areaStyle).toBeDefined();
+        expect(secondOption).not.toHaveProperty('yAxis');
+        expect(secondOption).not.toHaveProperty('tooltip');
+        expect(secondOption.xAxis).not.toHaveProperty('axisLine');
+        expect(secondOption.xAxis).toHaveProperty('max', toLocalTimestampMs('12:34:57'));
+        expect(secondOption.series[0]).not.toHaveProperty('lineStyle');
+        expect(secondOption).toHaveProperty('aria.label.description', expect.stringContaining('3.45'));
         expect(getSeriesValues(secondOption.series[0].data)).toEqual([1.2, 3.45]);
+    });
+    it('restores full layout when auto bounds change', () => {
+        const ref = createRef<LineChartRef>();
+        const props = createLineChartProps();
+        render(<LineChart ref={ref} {...props} chartScaleMode="auto" windSpeedSeriesVisibility={{ windSpeed: true }}/>);
+        act(() => { ref.current?.updateData(); flushAnimationFrames(); });
+        act(() => {
+            props.windSpeedBufferRef.current.push(25);
+            props.timestampBufferRef.current.push('12:34:57');
+            props.timestampMsBufferRef.current.push(toLocalTimestampMs('12:34:57'));
+            ref.current?.updateData();
+            flushAnimationFrames();
+        });
+        expect(chartMock.instance.setOption.mock.lastCall?.[0]).toHaveProperty('yAxis');
     });
     it('updates selected chart data and fixed scale after a chart type change', () => {
         const ref = createRef<LineChartRef>();
@@ -381,7 +453,11 @@ describe('chart lifecycle', () => {
             }>;
         };
         expect(option.series[0].name).toBe('風向');
-        expect(getSeriesValues(option.series[0].data)).toEqual([42, 315]);
+        expect(option.series[0].data).toMatchObject([
+            { value: [expect.any(Number), 42], symbol: 'circle' },
+            [expect.any(Number), NaN],
+            { value: [expect.any(Number), 315], symbol: 'circle' }
+        ]);
         expect(option.yAxis.min).toBe(0);
         expect(option.yAxis.max).toBe(360);
     });
@@ -534,14 +610,12 @@ describe('chart lifecycle', () => {
         expect(getSeriesValues(option.series[0].data)[0]).toBe(0);
         expect(getSeriesValues(option.series[0].data).at(-1)).toBe(500);
     });
-    it('renders A/B direction wind speed series on the wind speed chart', () => {
+    it('renders only the reported wind speed on the wind speed chart', () => {
         const ref = createRef<LineChartRef>();
         const props = createLineChartProps({
             samples: [
                 {
                     windSpeed: 2.4,
-                    windSpeedA: 1.1,
-                    windSpeedB: 2.13,
                     windDirection: 42,
                     temperature: 24.5,
                     soundSpeed: 344.2,
@@ -549,8 +623,6 @@ describe('chart lifecycle', () => {
                 },
                 {
                     windSpeed: 3.2,
-                    windSpeedA: -0.5,
-                    windSpeedB: 3.16,
                     windDirection: 315,
                     temperature: 25.1,
                     soundSpeed: 344.8,
@@ -572,9 +644,8 @@ describe('chart lifecycle', () => {
                 ]>;
             }>;
         };
-        expect(option.series.map((series) => series.name).slice(0, 3)).toEqual(['風速', 'A方向', 'B方向']);
-        expect(getSeriesValues(option.series[1].data)).toEqual([1.1, -0.5]);
-        expect(getSeriesValues(option.series[2].data)).toEqual([2.13, 3.16]);
+        expect(getSeriesValues(option.series[0].data)).toEqual([2.4, 3.2]);
+        expect(option.series.some(({ name }) => /^[AB]方向/.test(name))).toBe(false);
     });
     it.each([
         ['10s', 10000, 101],
@@ -753,6 +824,7 @@ describe('chart lifecycle', () => {
         const option = chartMock.instance.setOption.mock.calls[0][0] as {
             grid: {
                 left: number;
+                right: number;
                 containLabel: boolean;
             };
             yAxis: Array<{
@@ -766,6 +838,7 @@ describe('chart lifecycle', () => {
         };
         const primaryYAxis = getPrimaryYAxis(option.yAxis);
         expect(option.grid.left).toBe(34);
+        expect(option.grid.right).toBeGreaterThanOrEqual(22);
         expect(option.grid.containLabel).toBe(true);
         expect(primaryYAxis).toMatchObject({
             name: '風速 (m/s)',
@@ -802,6 +875,8 @@ describe('chart lifecycle', () => {
     it('uses full time on wide charts and compact time on narrow charts', () => {
         const wideLayout = getXAxisLabelLayout(8, 900, 14);
         expect(wideLayout.rotate).toBe(0);
+        expect(wideLayout.verticalAlign).toBe('top');
+        expect(wideLayout.margin).toBeGreaterThanOrEqual(14);
         expect(wideLayout.align).toBe('center');
         expect(wideLayout.gridBottom).toBe('8px');
         expect(wideLayout.timeLabelFormat).toBe('full');

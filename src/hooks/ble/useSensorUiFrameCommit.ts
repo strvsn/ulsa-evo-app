@@ -9,6 +9,7 @@ import {
 import type { SensorFieldName, StandardSensorField } from '../../services/ble';
 import type { SensorData } from '../../types/ble';
 import { recordPerfEvent } from '../../utils/renderPerfDiagnostics';
+import { SENSOR_DATA_STALE_MS } from './constants';
 import { synchronizeConnectedNodeId } from './connectedNodeIdentity';
 import type {
   BLEDataState,
@@ -30,7 +31,10 @@ export class SensorUiFrameBatch {
   private standardFieldReceivedAt: SensorFieldReceivedAt = {};
   private lastStandardReceivedAt: number | null = null;
 
-  enqueue(sample: SensorData, changedField: SensorFieldName, receivedAt: number): void {
+  enqueue(
+    sample: SensorData, changedField: SensorFieldName, receivedAt: number,
+    telemetryReceivedAt?: SensorDisplayUpdate['telemetryReceivedAt'],
+  ): void {
     const isStandard = STANDARD_SENSOR_FIELDS.has(changedField as StandardSensorField);
     if (isStandard) {
       this.standardFieldReceivedAt = {
@@ -41,6 +45,7 @@ export class SensorUiFrameBatch {
     }
     this.pending = {
       latestSample: sample,
+      telemetryReceivedAt,
       standardFieldReceivedAt: { ...this.standardFieldReceivedAt },
       lastStandardReceivedAt: this.lastStandardReceivedAt,
     };
@@ -83,6 +88,7 @@ interface UseSensorUiFrameCommitOptions {
   setDataState: StateSetter<BLEDataState>;
   setConnectedDevice: StateSetter<BLEDeviceInfo | null>;
   onSensorDataCommitted?: (update: SensorDisplayUpdate) => void;
+  onSensorDataCleared?: () => void;
 }
 
 export const useSensorUiFrameCommit = ({
@@ -90,6 +96,7 @@ export const useSensorUiFrameCommit = ({
   setDataState,
   setConnectedDevice,
   onSensorDataCommitted,
+  onSensorDataCleared,
 }: UseSensorUiFrameCommitOptions) => {
   const batchRef = useRef(new SensorUiFrameBatch());
   const scheduledFrameRef = useRef<ScheduledFrame | null>(null);
@@ -103,7 +110,8 @@ export const useSensorUiFrameCommit = ({
     onSensorDataCommitted?.(update);
     synchronizeConnectedNodeId(setConnectedDevice, update.latestSample.nodeId);
     if (update.lastStandardReceivedAt !== null) {
-      setDataState('live');
+      const age = update.latestSample.timestamp - update.lastStandardReceivedAt;
+      setDataState(age > SENSOR_DATA_STALE_MS ? 'stale' : 'live');
     }
   }, [
     setConnectedDevice,
@@ -116,11 +124,12 @@ export const useSensorUiFrameCommit = ({
     changedField: SensorFieldName,
     receivedAt: number,
     flushImmediately = false,
+    telemetryReceivedAt?: SensorDisplayUpdate['telemetryReceivedAt'],
   ) => {
     if (STANDARD_SENSOR_FIELDS.has(changedField as StandardSensorField)) {
       lastSensorDataAtRef.current = receivedAt;
     }
-    batchRef.current.enqueue(sample, changedField, receivedAt);
+    batchRef.current.enqueue(sample, changedField, receivedAt, telemetryReceivedAt);
     if (flushImmediately) {
       if (scheduledFrameRef.current !== null) cancelFrame(scheduledFrameRef.current);
       scheduledFrameRef.current = null;
@@ -138,7 +147,8 @@ export const useSensorUiFrameCommit = ({
       scheduledFrameRef.current = null;
     }
     batchRef.current.clear();
-  }, []);
+    onSensorDataCleared?.();
+  }, [onSensorDataCleared]);
 
   useEffect(() => cancel, [cancel]);
 

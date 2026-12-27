@@ -1,4 +1,4 @@
-import { convertWindSpeed, type WindSpeedUnit } from '../../utils/windSpeedConverter';
+import { convertWindSpeed, formatLiveSpeed, type WindSpeedUnit } from '../../utils/windSpeedConverter';
 import { drawWindRoseCompassReference } from './windRoseCompass';
 import {
   createWindRoseGeometry,
@@ -7,7 +7,7 @@ import {
   type WindRoseBarGeometry,
 } from './windRoseGaugeMath';
 import {
-  WIND_ROSE_BAR_STEP_DEGREES,
+  WIND_ROSE_BAR_STEP_DEGREES, WIND_ROSE_VISIBLE_ACTIVITY,
   type WindRoseMotionFrame,
 } from './windRoseMotionModel';
 import {
@@ -22,6 +22,8 @@ export interface WindRoseCanvasRenderInput {
   width: number;
   height: number;
   frame: WindRoseMotionFrame;
+  separateReadout?: boolean;
+  geometry?: ReturnType<typeof createWindRoseGeometry>;
   unit: WindSpeedUnit;
   hasCurrentWindData: boolean;
   hasCurrentWindDirection?: boolean;
@@ -80,8 +82,7 @@ export interface WindRosePeakHoldSnapshot extends WindRoseCapturedFrameSnapshot 
 // option, but keep the product display uncluttered by default.
 const SHOW_MAXIMUM_EXTENSION_RING_BY_DEFAULT = false;
 
-const drawBar = (
-  context: CanvasRenderingContext2D,
+const projectBar = (
   centerX: number,
   centerY: number,
   bar: WindRoseBarGeometry,
@@ -89,7 +90,6 @@ const drawBar = (
   size: number,
   isTilted: boolean,
   tiltDegrees: number,
-  lineWidth: number,
 ) => {
   const outer = projectWindRosePoint({
     centerX,
@@ -109,6 +109,16 @@ const drawBar = (
     isTilted,
     tiltDegrees,
   });
+  return { outer, inner };
+};
+
+type ProjectedBar = ReturnType<typeof projectBar>;
+
+const strokeBar = (
+  context: CanvasRenderingContext2D,
+  { outer, inner }: ProjectedBar,
+  lineWidth: number,
+) => {
   context.lineWidth = lineWidth * ((outer.scale + inner.scale) / 2);
   context.beginPath();
   context.moveTo(outer.x, outer.y);
@@ -117,19 +127,13 @@ const drawBar = (
 };
 
 interface WindRoseActiveRay {
-  bar: WindRoseBarGeometry;
-  innerRadius: number;
+  projection: ProjectedBar;
   alpha: number;
 }
 
 const drawActiveRayLayer = (
   context: CanvasRenderingContext2D,
   rays: readonly WindRoseActiveRay[],
-  centerX: number,
-  centerY: number,
-  size: number,
-  isTilted: boolean,
-  tiltDegrees: number,
   strokeStyle: string,
   lineWidth: number,
   opacity: number,
@@ -143,17 +147,7 @@ const drawActiveRayLayer = (
   context.shadowBlur = shadowBlur;
   rays.forEach((ray) => {
     context.globalAlpha = Math.min(1, ray.alpha * opacity);
-    drawBar(
-      context,
-      centerX,
-      centerY,
-      ray.bar,
-      ray.innerRadius,
-      size,
-      isTilted,
-      tiltDegrees,
-      lineWidth,
-    );
+    strokeBar(context, ray.projection, lineWidth);
   });
   context.restore();
 };
@@ -317,7 +311,7 @@ const drawCenteredTabularValue = (
   const digitAdvance = getTabularDigitAdvance(context);
   const glyphs = Array.from(value);
   const advances = glyphs.map((glyph) => getTabularGlyphAdvance(context, glyph, digitAdvance));
-  const totalWidth = getTabularValueWidth(context, value);
+  const totalWidth = advances.reduce((width, advance) => width + advance, 0);
   let cursorX = centerX - totalWidth / 2;
   glyphs.forEach((glyph, index) => {
     const advance = advances[index];
@@ -367,7 +361,7 @@ export const drawWindRoseStaticLayer = (
   context.lineCap = 'round';
   context.strokeStyle = surface.baseline;
   geometry.bars.forEach((bar) => {
-    drawBar(context, centerX, centerY, bar, bar.baselineInnerRadius, size, isTilted, tiltDegrees, rayWidth);
+    strokeBar(context, projectBar(centerX, centerY, bar, bar.baselineInnerRadius, size, isTilted, tiltDegrees), rayWidth);
   });
   context.restore();
 };
@@ -380,7 +374,6 @@ export const drawWindRoseCanvas = (
     width,
     height,
     frame,
-    unit,
     hasCurrentWindData,
     hasCurrentWindDirection = hasCurrentWindData,
     isTilted,
@@ -390,23 +383,17 @@ export const drawWindRoseCanvas = (
     screenRotationDegrees = 0,
     windReferenceRotationDegrees = 0,
     headingAccuracy,
-    centerPrimaryMetric = 'windDirection',
-    groundSpeedMps = null,
-    directionReference = trueHeading === null ? 'ulsa' : 'trueNorth',
     peakHolds = [],
     staticLayer = null,
   } = input;
   const size = Math.min(width, height);
   const centerX = width / 2;
   const centerY = height / 2;
-  const displayRotation = trueHeading ?? 0;
-  const rawDisplayDirection = normalizeDegrees(frame.peakDirectionDegrees + displayRotation);
   const screenRotation = trueHeading !== null && Number.isFinite(screenRotationDegrees)
     ? normalizeDegrees(screenRotationDegrees)
     : 0;
-  const geometry = createWindRoseGeometry({ size });
+  const geometry = input.geometry ?? createWindRoseGeometry({ size });
   const palette = getWindRosePaletteForSpeed(hasCurrentWindData ? frame.speedMps : null, theme);
-  const surface = getWindRoseSurfacePalette(theme);
   const lineWidth = Math.max(1.3, size * 0.007);
   const rayWidth = lineWidth;
   const maximumLength = geometry.outerRadius - geometry.maximumActiveInnerRadius;
@@ -438,7 +425,7 @@ export const drawWindRoseCanvas = (
         + (!isGeographicHold && trueHeading !== null ? windReferenceRotationDegrees : 0)
         - screenRotation;
       hold.rayActivity.forEach((activity, index) => {
-        if (activity < 0.003) return;
+        if (activity < WIND_ROSE_VISIBLE_ACTIVITY) return;
         const heldBar = {
           ...templateBar,
           angle: normalizeDegrees(index * WIND_ROSE_BAR_STEP_DEGREES + displayAngleOffset),
@@ -446,8 +433,7 @@ export const drawWindRoseCanvas = (
         const heldLength = minimumActiveLength
           + (maximumLength - minimumActiveLength) * activity;
         context.globalAlpha = Math.min(0.92, 0.52 + Math.pow(activity, 0.58) * 0.4);
-        drawBar(
-          context,
+        const projection = projectBar(
           centerX,
           centerY,
           heldBar,
@@ -455,8 +441,8 @@ export const drawWindRoseCanvas = (
           size,
           isTilted,
           tiltDegrees,
-          rayWidth,
         );
+        strokeBar(context, projection, rayWidth);
       });
     });
     context.restore();
@@ -467,7 +453,7 @@ export const drawWindRoseCanvas = (
     const minimumActiveLength = Math.max(0.65, geometry.outerRadius * 0.005);
     const activeRays: WindRoseActiveRay[] = [];
     frame.rayActivity.forEach((activity, index) => {
-      if (activity < 0.003) return;
+      if (activity < WIND_ROSE_VISIBLE_ACTIVITY) return;
       // Heading never rotates the measured field. Only compensate the viewport
       // transform so body-fixed rays and geographic NEWS share the same frame.
       const activeAngle = normalizeDegrees(index * WIND_ROSE_BAR_STEP_DEGREES - screenRotation);
@@ -483,8 +469,9 @@ export const drawWindRoseCanvas = (
           + Math.pow(activity, 0.52) * (1 - palette.minimumStrokeAlpha),
       );
       activeRays.push({
-        bar: activeBar,
-        innerRadius: geometry.outerRadius - activeLength,
+        projection: projectBar(
+          centerX, centerY, activeBar, geometry.outerRadius - activeLength, size, isTilted, tiltDegrees,
+        ),
         alpha: activeAlpha,
       });
     });
@@ -495,7 +482,7 @@ export const drawWindRoseCanvas = (
     // a crisp core without widening or rearranging the three-degree rays.
     const paintGlowLayer = (opacity: number, blur: number) => {
       drawActiveRayLayer(
-        context, activeRays, centerX, centerY, size, isTilted, tiltDegrees,
+        context, activeRays,
         palette.primary, rayWidth, opacity,
         palette.glow, blur,
       );
@@ -503,7 +490,7 @@ export const drawWindRoseCanvas = (
     paintGlowLayer(1, Math.max(6, size * palette.glowBlurRatio));
     paintGlowLayer(palette.innerGlowOpacity, Math.max(2, size * palette.innerGlowBlurRatio));
     drawActiveRayLayer(
-      context, activeRays, centerX, centerY, size, isTilted, tiltDegrees,
+      context, activeRays,
       palette.highlight, rayWidth * palette.coreWidthRatio, palette.coreOpacity,
     );
   }
@@ -525,6 +512,26 @@ export const drawWindRoseCanvas = (
     );
   }
 
+  if (!input.separateReadout) {
+    drawWindRoseReadout(context, { ...input, speedMps: frame.speedMps, directionDegrees: frame.peakDirectionDegrees });
+  }
+};
+
+type Readout = Pick<WindRoseCanvasRenderInput, 'width' | 'height' | 'unit' | 'hasCurrentWindData'
+  | 'hasCurrentWindDirection' | 'theme' | 'trueHeading' | 'centerPrimaryMetric' | 'groundSpeedMps'
+  | 'directionReference'> & { speedMps: number; directionDegrees: number };
+
+// The live readout is committed with the cards, independently of the 30 fps rays.
+export const drawWindRoseReadout = (context: CanvasRenderingContext2D, input: Readout): void => {
+  const { width, height, unit, hasCurrentWindData, hasCurrentWindDirection = hasCurrentWindData,
+    theme, trueHeading, centerPrimaryMetric = 'windDirection', groundSpeedMps = null,
+    directionReference = trueHeading === null ? 'ulsa' : 'trueNorth', speedMps, directionDegrees } = input;
+  const size = Math.min(width, height);
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const rawDisplayDirection = normalizeDegrees(directionDegrees + (trueHeading ?? 0));
+  const palette = getWindRosePaletteForSpeed(hasCurrentWindData ? speedMps : null, theme);
+  const surface = getWindRoseSurfacePalette(theme);
   context.save();
   context.textBaseline = 'middle';
   // Direction and speed occupy two rows symmetrically around the exact gauge
@@ -539,7 +546,7 @@ export const drawWindRoseCanvas = (
   const primaryText = showGroundSpeed
     ? hasGroundSpeed ? formatWindSpeed(groundSpeedMps, unit) : '--'
     : hasCurrentWindData && hasCurrentWindDirection
-      ? `${Math.round(rawDisplayDirection)}`
+      ? `${Math.round(rawDisplayDirection) % 360}`
       : '--';
   const primaryValueColor = showGroundSpeed && hasGroundSpeed ? surface.value : valueColor;
   const directionY = centerY - metricRowSeparation / 2;
@@ -578,7 +585,7 @@ export const drawWindRoseCanvas = (
     centerX,
     speedY,
     size,
-    hasCurrentWindData ? formatWindSpeed(frame.speedMps, unit) : '--',
+    hasCurrentWindData ? formatLiveSpeed(speedMps, unit) : '--',
     valueColor,
   );
   // Keep the unit on its own centered row below the speed. The direction and

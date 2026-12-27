@@ -10,13 +10,16 @@ import {
 } from '@ionic/react';
 import { checkmarkCircle } from 'ionicons/icons';
 import type { BLEDeviceInfo } from '../../hooks/useBLE';
+import { formatProductSerialForDisplay } from '../../services/nfc/routing';
 import BLESignalStrength from '../BLESignalStrength';
 
 type ConnectedDeviceCardProps = {
+  webBluetooth?: boolean;
   device: BLEDeviceInfo;
+  productSerial?: string | null;
 };
 
-export const ConnectedDeviceCard = ({ device }: ConnectedDeviceCardProps) => (
+export const ConnectedDeviceCard = ({ device, productSerial, webBluetooth }: ConnectedDeviceCardProps) => (
   <IonCard>
     <IonCardHeader>
       <IonCardTitle>
@@ -32,7 +35,7 @@ export const ConnectedDeviceCard = ({ device }: ConnectedDeviceCardProps) => (
             {device.nodeId !== undefined && (
               <p>Node ID: <strong>{device.nodeId}</strong></p>
             )}
-            <p className="device-id">{device.deviceId}</p>
+            <p className="ble-device-serial">SN: {formatProductSerialForDisplay(productSerial) ?? (webBluetooth ? 'Web版では取得できません' : '未取得')}</p>
           </IonLabel>
           <BLESignalStrength rssi={device.rssi} className="connected-device-signal" />
         </IonItem>

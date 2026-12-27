@@ -17,6 +17,8 @@ export class ReferenceWindSpeedWindow {
   private head = 0;
   private count = 0;
   private sum = 0;
+  private firstValid: number | null = null;
+  private lastGap: number | null = null;
   private lastTimestamp: number | null = null;
   private lastDroppedTimestamp: number | null = null;
 
@@ -37,6 +39,7 @@ export class ReferenceWindSpeedWindow {
     this.head = 0;
     this.count = 0;
     this.sum = 0;
+    this.firstValid = this.lastGap = null;
     this.lastTimestamp = null;
     this.lastDroppedTimestamp = null;
   }
@@ -46,9 +49,11 @@ export class ReferenceWindSpeedWindow {
     // A delayed older notification must not erase valid in-window samples.
     // During a device-clock rollback, reads fail closed until time catches up.
     if (this.lastTimestamp !== null && timestampMs < this.lastTimestamp) return;
+    if (this.lastTimestamp !== null && timestampMs - this.lastTimestamp >= 3000) this.lastGap = timestampMs;
     this.lastTimestamp = timestampMs;
     this.evictExpired(timestampMs);
-    if (!Number.isFinite(speed) || speed < 0) return;
+    if (!Number.isFinite(speed) || speed < 0) { this.lastGap = timestampMs; return; }
+    this.firstValid ??= timestampMs;
 
     if (this.count === this.capacity) {
       this.lastDroppedTimestamp = this.timestamps[this.head];
@@ -59,6 +64,15 @@ export class ReferenceWindSpeedWindow {
     this.speeds[tail] = speed;
     this.count += 1;
     this.sum += speed;
+  }
+
+  coverageLabel(nowMs: number): string | undefined {
+    if (this.firstValid === null || this.lastTimestamp === null || !this.prepareRead(nowMs)) return;
+    const elapsed = nowMs - this.firstValid;
+    const missing = (this.lastGap !== null && this.lastGap >= nowMs - this.windowMs) || nowMs - this.lastTimestamp >= 3000;
+    if (elapsed >= this.windowMs) return missing ? '一部欠測' : undefined;
+    const seconds = Math.floor(elapsed / 1000);
+    return (seconds >= 60 ? Math.floor(seconds / 60) + '分' : '') + (seconds % 60) + '秒経過' + (missing ? '・欠測あり' : '');
   }
 
   getAverage(nowMs: number): number | null {

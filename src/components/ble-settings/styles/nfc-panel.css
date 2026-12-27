@@ -1,0 +1,45 @@
+.nfc-settings-panel .ble-settings-card-body {
+  gap: 12px;
+}
+
+.nfc-settings-panel p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nfc-panel-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.nfc-panel-actions .control-button,
+.nfc-panel-confirmation .control-button,
+.nfc-settings-panel .ble-settings-card-body > .control-button {
+  min-height: 44px;
+  width: 100%;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+.nfc-panel-result,
+.nfc-panel-confirmation {
+  display: grid;
+  gap: 10px;
+}
+
+.nfc-panel-result {
+  padding-top: 10px;
+  border-top: 1px solid var(--drawer-border, rgba(255, 255, 255, 0.2));
+}
+
+.nfc-panel-url {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.nfc-panel-route-status {
+  color: var(--drawer-text, #f3f8fa);
+  font-size: 13px;
+}

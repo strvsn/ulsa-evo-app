@@ -4,6 +4,7 @@ import { isNativeIosDevice } from '../../services/nativeRuntime';
 import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Esp32UploadRejected } from '../../services/ota/esp32OtaTransfer';
 import { OtaPanel } from './OtaPanel';
 import { Stm32FirmwareUpdatePanel } from './Stm32FirmwareUpdatePanel';
 import { FirmwareUpdateWizard } from './FirmwareUpdateWizard';
@@ -13,7 +14,7 @@ import { controlStatus, release, emptyStatus, readyStatus, probedStatus, writing
 import type { BLECapabilitiesStatus, OtaControlStatus, Stm32UpdateControlOp } from '../../types/ble';
 
 const mocks = vi.hoisted(() => ({
-  downloadStm: vi.fn(), downloadEsp: vi.fn(), readStm: vi.fn(), readEsp: vi.fn(),
+  catalog: vi.fn(), downloadStm: vi.fn(), downloadEsp: vi.fn(), readStm: vi.fn(), readEsp: vi.fn(),
   uploadStm: vi.fn(), uploadEsp: vi.fn(), probe: vi.fn(), write: vi.fn(), monitor: vi.fn(),
   join: vi.fn(), remove: vi.fn(), cancel: vi.fn(), control: vi.fn(), native: vi.fn(() => true),
   inspectDemo: vi.fn(), verifyDemo: vi.fn(), claimInitial: vi.fn(), wait: vi.fn(), probeInitial: vi.fn(),
@@ -40,8 +41,7 @@ vi.mock('../../services/ota/stm32FirmwareReleaseCatalog', async () => ({
 }));
 vi.mock('../../services/ota/firmwareReleaseCatalog', async () => ({
   ...await vi.importActual('../../services/ota/firmwareReleaseCatalog'),
-  fetchEsp32FirmwareReleases: async () => [{ id: 'esp', tagName: 'esp32-fw-v1.0.0-r2', title: 'ESP32 1.0.0', size: 10, latest: true,
-    assetName: 'ulsa-evo-esp32-demo-firmware.bin', firmwareSha256: '0'.repeat(64) }],
+  fetchEsp32FirmwareReleases: mocks.catalog,
   downloadEsp32FirmwareRelease: mocks.downloadEsp,
 }));
 vi.mock('../../services/ota/esp32FirmwareIdentity', async () => ({
@@ -79,7 +79,7 @@ const Panel = ({ target = 'stm32', web = false }: { target?: 'stm32' | 'esp32'; 
     onRefreshStm32FirmwareVersion={vi.fn()} onRefreshStm32UpdateControlStatus={async () => undefined}
     onWriteStm32UpdateControl={control} /> : <OtaPanel isConnected capabilitiesStatus={null}
     otaControlStatus={status} otaControlBusy={false}
-    platformInfo={{ platform: 'ios', adapterType: 'Capacitor', isSupported: true }}
+    platformInfo={{ platform: web ? 'web' : 'ios', adapterType: web ? 'WebBluetooth' : 'Capacitor', isSupported: true }}
     onRefreshOtaControlStatus={async () => undefined} onWriteOtaControl={control} />;
 };
 
@@ -92,6 +92,8 @@ const prepare = async () => {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.downloadStm.mockResolvedValue(new File(['pkg'], release.assetName));
+  mocks.catalog.mockResolvedValue([{ id: 'esp', tagName: 'esp32-fw-v1.0.0-r2', title: 'ESP32 1.0.0', size: 8, latest: true,
+    assetName: 'ulsa-evo-esp32-demo-firmware.bin', firmwareSha256: '0'.repeat(64) }]);
   mocks.downloadEsp.mockResolvedValue(new File(['firmware'], 'firmware.bin'));
   mocks.readStm.mockResolvedValue(emptyStatus);
   mocks.uploadStm.mockImplementation(async () => { mocks.readStm.mockResolvedValue(readyStatus); return readyStatus; });
@@ -125,6 +127,154 @@ const nativeMac = () => {
   window.__ULSA_NATIVE_RUNTIME = { isIOSAppOnMac: true };
   mocks.native.mockImplementation(isNativeIosDevice);
 };
+
+describe('ESP32 interruptions', () => {
+  const initialPanel = (web: boolean, verify: () => Promise<void>) =>
+    <OtaPanel presentation="initialSetup" isConnected={false} capabilitiesStatus={null}
+      otaControlStatus={null} otaControlBusy={false} onVerifyInstalledDemo={verify}
+      platformInfo={{ platform: web ? 'web' : 'ios', adapterType: web ? 'WebBluetooth' : 'Capacitor', isSupported: true }}
+      onRefreshOtaControlStatus={vi.fn()} onWriteOtaControl={mocks.control} />;
+  const status = { portalActive: true, updating: false, initialSetup: true, sessionOrigin: 'initial_setup',
+    purpose: 'esp32_ota', targetProfile: 'demo', firmwareProfile: 'initial', ssid: 'ULSA-EVO-INITIAL', remainingSeconds: 200, nodeId: 123 };
+
+  it.each([[true, true], [true, false], [false, true], [false, false]])(
+    'stops a wrong image before contacting the device, Web=%s Initial=%s', async (web, initial) => {
+      if (web) webBrowser(undefined, true);
+      mocks.verifyDemo.mockRejectedValueOnce(new Error('ESP32用の更新アプリケーションを確認できません。'));
+      if (initial) {
+        render(initialPanel(web, vi.fn()));
+        for (const box of screen.getAllByRole('checkbox').slice(0, 4)) fireEvent.click(box);
+        fireEvent.click(screen.getByText('インストールを始める'));
+      } else {
+        render(<Panel target="esp32" web={web} />);
+        await prepare();
+      }
+      expect((await screen.findByRole('alert')).textContent).toContain('ESP32用の更新アプリケーションを確認できません。');
+      expect(mocks.control).not.toHaveBeenCalled();
+      expect(mocks.claimInitial).not.toHaveBeenCalled();
+      expect(mocks.join).not.toHaveBeenCalled();
+      expect(mocks.readEsp).not.toHaveBeenCalled();
+      expect(mocks.uploadEsp).not.toHaveBeenCalled();
+    });
+
+  async function send(web: boolean, verify: () => Promise<void>) {
+    if (web) webBrowser(undefined, true);
+    mocks.readEsp.mockResolvedValue(status);
+    const ui = render(initialPanel(web, verify));
+    for (const box of screen.getAllByRole('checkbox').slice(0, 4)) fireEvent.click(box);
+    fireEvent.click(screen.getByText('インストールを始める'));
+    fireEvent.click(await screen.findByText('白く点灯したので次へ'));
+    if (web) fireEvent.click(await screen.findByText('本体との通信を確認'));
+    const install = await screen.findByText('インストール', { selector: 'ion-button' });
+    await act(async () => { fireEvent.click(install); fireEvent.click(install); });
+    return ui;
+  }
+
+  it.each([true, false])('keeps unknown results verification-only across remounts, Web=%s', async web => {
+    mocks.uploadEsp.mockRejectedValueOnce(new Error('OTA upload connection error'));
+    const verify = vi.fn().mockRejectedValueOnce(new DOMException('Blocked', 'SecurityError')).mockResolvedValue(undefined);
+    const ui = await send(web, verify);
+    await screen.findByText('更新結果は未確認です');
+    expect(mocks.uploadEsp).toHaveBeenCalledOnce();
+    expect(verify).not.toHaveBeenCalled();
+    expect(document.body).not.toHaveTextContent(/転送完了|更新の準備に失敗|USB/);
+    expect(sessionStorage.getItem('ulsa.esp32.pending.v1')).not.toMatch(/initial-token|password|ssid/i);
+    ui.unmount();
+    render(initialPanel(web, verify));
+    expect(screen.queryByText('インストールを始める')).toBeNull();
+    expect(screen.queryByText('インストール', { selector: 'ion-button' })).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.click(screen.getByText('Wi-Fiで状態を確認'));
+    await screen.findByRole('alert');
+    expect(mocks.readEsp).toHaveBeenCalledTimes(2);
+    expect(verify).not.toHaveBeenCalled();
+    const check = web ? '本体を選んで確認' : 'BLEで確認';
+    expect(screen.getByText(check)).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /再起動したこと/ }));
+    await act(async () => { fireEvent.click(screen.getByText(check)); });
+    if (web) expect(screen.getByRole('alert')).toHaveTextContent('サイト設定');
+    expect(mocks.claimInitial).toHaveBeenCalledOnce();
+    await act(async () => { fireEvent.click(screen.getByText(check)); });
+    expect(verify).toHaveBeenLastCalledWith({ nodeId: 123, version: '1.0.0', commit: 'a'.repeat(40), revision: 2 });
+    await screen.findByText('接続した本体の起動を確認しました');
+    expect(mocks.uploadEsp).toHaveBeenCalledOnce();
+    expect(sessionStorage.getItem('ulsa.esp32.pending.v1')).toBeNull();
+  });
+
+  it('does not unlock via another BLE device while the portal reports updating', async () => {
+    mocks.uploadEsp.mockRejectedValueOnce(new Error('lost'));
+    const verify = vi.fn();
+    await send(true, verify);
+    mocks.readEsp.mockResolvedValueOnce({ ...status, updating: true }).mockRejectedValueOnce(new TypeError('lost'));
+    const check = () => fireEvent.click(screen.getByText('Wi-Fiで状態を確認'));
+    await act(async () => { check(); });
+    expect(screen.getByText('本体は更新中です')).toBeVisible();
+    expect(screen.queryByText('本体を選んで確認')).toBeNull();
+    expect(screen.queryByText('完了扱いにせず準備に戻る')).toBeNull();
+    await act(async () => { check(); });
+    expect(screen.getByText('本体を選んで確認')).toBeDisabled();
+    fireEvent.click(screen.getByText('結果を確認できないとき'));
+    const back = screen.getByText('完了扱いにせず準備に戻る');
+    expect(back).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /緑点滅に戻り/ }));
+    await act(async () => { fireEvent.click(back); });
+    expect(screen.getByText('インストールを始める')).toBeInTheDocument();
+    expect(verify).not.toHaveBeenCalled();
+    expect(mocks.uploadEsp).toHaveBeenCalledOnce();
+  });
+
+  it('requires the same portal to report an abort before offering fresh consent', async () => {
+    mocks.uploadEsp.mockRejectedValueOnce(new Error('lost'));
+    await send(true, vi.fn());
+    const failure = { ...status, state: 'Portal Active', error: 'Upload aborted' };
+    mocks.readEsp.mockResolvedValueOnce({ ...failure, ssid: 'other' }).mockResolvedValueOnce(failure);
+    const check = () => fireEvent.click(screen.getByText('Wi-Fiで状態を確認'));
+    await act(async () => { check(); });
+    expect(screen.queryByText('準備に戻る')).toBeNull();
+    await act(async () => { check(); });
+    await act(async () => { fireEvent.click(screen.getByText('準備に戻る')); });
+    expect(screen.getAllByRole('checkbox').slice(0, 4).every(box => !(box as HTMLInputElement).checked)).toBe(true);
+    expect(mocks.uploadEsp).toHaveBeenCalledOnce();
+  });
+
+  it('preserves an explicit rejection without immediately sending again', async () => {
+    mocks.uploadEsp.mockRejectedValueOnce(new Esp32UploadRejected());
+    await send(false, vi.fn());
+    await act(async () => { fireEvent.click(screen.getByText('準備に戻る')); });
+    expect(screen.getByText('インストールを始める')).toBeInTheDocument();
+    expect(mocks.uploadEsp).toHaveBeenCalledOnce();
+  });
+
+  it('does not treat a cleanup or BLE error after a confirmed upload as permission to resend', async () => {
+    mocks.remove.mockRejectedValueOnce(new Error('cleanup'));
+    const verify = vi.fn().mockRejectedValueOnce(new Error('BLE')).mockResolvedValue(undefined);
+    await send(false, verify);
+    fireEvent.click(await screen.findByText('本体との接続を再確認'));
+    await screen.findByText('セットアップ完了');
+    expect(mocks.uploadEsp).toHaveBeenCalledOnce();
+    expect(verify).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains the regular ESP32 target and only verifies after a network timeout', async () => {
+    webBrowser();
+    const verify = vi.fn().mockResolvedValue(undefined);
+    mocks.uploadEsp.mockRejectedValueOnce(new Error('timeout'));
+    render(<OtaPanel isConnected capabilitiesStatus={null} productSerial="112233445566" deviceId="a"
+      otaControlStatus={controlStatus} otaControlBusy={false} onVerifyInstalledDemo={verify}
+      platformInfo={{ platform: 'web', adapterType: 'WebBluetooth', isSupported: true }}
+      onRefreshOtaControlStatus={vi.fn()} onWriteOtaControl={async () => controlStatus} />);
+    await prepare();
+    fireEvent.click(await screen.findByText('本体との通信を確認'));
+    fireEvent.click(await screen.findByText('更新を開始'));
+    await screen.findByText('更新結果は未確認です', { selector: 'h2' });
+    fireEvent.click(screen.getByLabelText('更新画面を閉じる'));
+    fireEvent.click(screen.getByText('更新画面に戻る'));
+    fireEvent.click(screen.getByText('本体を選んで確認'));
+    await screen.findByText('接続した本体の更新データを確認しました');
+    expect(verify).toHaveBeenCalledWith(expect.objectContaining({ productSerial: '112233445566', deviceId: 'a' }));
+    expect(mocks.uploadEsp).toHaveBeenCalledOnce();
+  });
+});
 
 describe('Mac native manual Wi-Fi update workflow', () => {
   it('keeps STM32 native HTTP and requires user confirmation before upload and write', async () => {
@@ -174,6 +324,245 @@ const webBrowser = (permissions?: { query: ReturnType<typeof vi.fn> }, android =
   vi.stubGlobal('navigator', { userAgent: `${android ? 'Android 15 ' : ''}Chrome/142.0.0.0`,
     bluetooth: {}, language: 'ja-JP', permissions });
 };
+
+describe('ESP32 Web update workflow', () => {
+  it.each([
+    ['Android 17; wv) Version/4.0 Chrome/156.0', 'none', undefined],
+    ['Android 17 Chrome/156.0', 'WebBluetooth', undefined],
+    ['Android 17 Chrome/156.0', 'none', undefined],
+    ['Android 17 Chrome/156.0', 'none', {}],
+  ] as const)('redirects unsupported setup to Chrome before consent or Wi-Fi: %s %s', (userAgent, adapterType, bluetooth) => {
+    vi.stubGlobal('isSecureContext', true);
+    vi.stubGlobal('navigator', { userAgent, bluetooth, language: 'ja-JP' });
+    render(<OtaPanel presentation="initialSetup" isConnected={false} capabilitiesStatus={null}
+      otaControlStatus={null} otaControlBusy={false}
+      platformInfo={{ platform: 'web', adapterType, isSupported: !!bluetooth }}
+      onRefreshOtaControlStatus={vi.fn()} onWriteOtaControl={mocks.control} />);
+    expect(screen.getByRole('heading', { name: /Chrome/ })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/iPhone|iOS|インストールを始める|利用条件/);
+    expect(firmwareUpdateError('Initialの更新はiOSアプリ')).toContain('Chrome');
+    expect(mocks.downloadEsp).not.toHaveBeenCalled();
+    expect(mocks.claimInitial).not.toHaveBeenCalled();
+    expect(mocks.join).not.toHaveBeenCalled();
+  });
+
+  const button = () => screen.findByText('本体との通信を確認');
+  const acceptInitial = () => {
+    render(<OtaPanel presentation="initialSetup" isConnected={false} capabilitiesStatus={null}
+      otaControlStatus={null} otaControlBusy={false}
+      platformInfo={{ platform: 'web', adapterType: 'WebBluetooth', isSupported: true }}
+      onRefreshOtaControlStatus={vi.fn()} onWriteOtaControl={mocks.control} />);
+    for (const label of ['評価・開発用デモファームウェア', '動作保証はありません', '保証・補償について', 'オープンソースとして公開']) {
+      fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(label) }));
+    }
+    fireEvent.click(screen.getByText('インストールを始める'));
+  };
+
+  it('skips hidden catalog requests and aborts a pending request on close', async () => {
+    webBrowser(undefined, true);
+    mocks.catalog.mockImplementationOnce(() => new Promise(() => {}));
+    const panel = (open: boolean) => <OtaPanel presentation="initialSetup" initialGuideOpen={open}
+      isConnected={false} capabilitiesStatus={null} otaControlStatus={null} otaControlBusy={false}
+      platformInfo={{ platform: 'web', adapterType: 'WebBluetooth', isSupported: true }}
+      onRefreshOtaControlStatus={vi.fn()} onWriteOtaControl={mocks.control} />;
+    const view = render(panel(false));
+    expect(mocks.catalog).not.toHaveBeenCalled();
+    view.rerender(panel(true));
+    expect(mocks.catalog).toHaveBeenCalledOnce();
+    const signal = mocks.catalog.mock.calls[0][0] as AbortSignal;
+    view.rerender(panel(false));
+    expect(signal.aborted).toBe(true);
+    await act(async () => view.rerender(panel(true)));
+    expect(mocks.catalog).toHaveBeenCalledTimes(2);
+    expect(mocks.downloadEsp).not.toHaveBeenCalled();
+  });
+
+  it('retries the catalog and then the file without restarting setup or contacting the device', async () => {
+    webBrowser(undefined, true);
+    mocks.catalog.mockRejectedValueOnce(new Error('ESP32 firmware release取得に失敗しました: HTTP 503'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    mocks.downloadEsp.mockRejectedValueOnce(new Error('firmware.bin取得に失敗しました: HTTP 503'));
+    acceptInitial();
+    const retry = async (text: string) => {
+      expect(await screen.findByRole('alert')).toHaveTextContent(text);
+      expect(document.body).not.toHaveTextContent(/Wi-Fiの接続先|Failed to fetch|配布設定|お待ちください/);
+      const button = screen.getByText('もう一度試す');
+      expect(button.closest('ion-button')).not.toHaveAttribute('disabled');
+      await act(async () => { fireEvent.click(button); });
+    };
+    await retry('配布情報の取得に失敗しました');
+    await retry('インターネット接続を確認');
+    await retry('更新データの取得に失敗しました');
+    await screen.findByText('白く点灯したので次へ');
+    expect(mocks.catalog).toHaveBeenCalledTimes(3);
+    expect(mocks.downloadEsp).toHaveBeenCalledTimes(2);
+    expect(mocks.verifyDemo).toHaveBeenCalledOnce();
+    expect(mocks.claimInitial).not.toHaveBeenCalled();
+    expect(mocks.uploadEsp).not.toHaveBeenCalled();
+    expect(mocks.join).not.toHaveBeenCalled();
+  });
+
+  const initial = async () => {
+    acceptInitial();
+    fireEvent.click(await screen.findByText('白く点灯したので次へ'));
+    return button();
+  };
+
+  it('keeps Android Chrome initial Wi-Fi failures on the Web path', async () => {
+    webBrowser(undefined, true);
+    mocks.claimInitial.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    fireEvent.click(await initial());
+    expect(await screen.findByRole('alert')).toHaveTextContent('付近のデバイス');
+    expect(document.body).not.toHaveTextContent(/iPhone|iOS/);
+    expect(mocks.join).not.toHaveBeenCalled();
+    expect(mocks.uploadEsp).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('separates Wi-Fi, permission and transfer, initial=%s', async setup => {
+    const query = vi.fn().mockResolvedValueOnce({ state: 'denied' }).mockResolvedValue({ state: 'prompt' });
+    webBrowser({ query }, true);
+    if (!setup) {
+      render(<Panel target="esp32" web />);
+      await prepare();
+    } else {
+      mocks.readEsp.mockResolvedValue({ portalActive: true, updating: false, initialSetup: true,
+        purpose: 'esp32_ota', sessionOrigin: 'initial_setup', targetProfile: 'demo', firmwareProfile: 'initial', ssid: 'ULSA-EVO-INITIAL', remainingSeconds: 60 });
+    }
+    const confirm = setup ? await initial() : await button();
+    fireEvent(window, new Event('focus'));
+    expect(screen.getByText(/インターネットなし/)).toBeInTheDocument();
+    expect(query).not.toHaveBeenCalled();
+    expect(mocks.claimInitial).not.toHaveBeenCalled();
+    expect(mocks.readEsp).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    expect(await screen.findByRole('alert')).toHaveTextContent('サイト設定');
+    expect(document.body).not.toHaveTextContent(/iPhone|iOS/);
+    expect(mocks.claimInitial).not.toHaveBeenCalled();
+    expect(mocks.readEsp).not.toHaveBeenCalled();
+    const retry = await button();
+    await act(async () => { fireEvent.click(retry); fireEvent.click(retry); });
+    const upload = setup ? await screen.findByText('インストール', { selector: 'ion-button' }) : await screen.findByText('更新を開始');
+    expect(mocks.claimInitial).toHaveBeenCalledTimes(setup ? 1 : 0);
+    expect(mocks.readEsp).toHaveBeenCalledOnce();
+    expect(mocks.downloadEsp).toHaveBeenCalledOnce();
+    expect(mocks.uploadEsp).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(upload); });
+    expect(mocks.uploadEsp).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['network', null, '付近のデバイス'],
+    ['other ssid', { ssid: 'different' }, '接続先'],
+    ['purpose', { purpose: 'stm32_update' }, '接続先'],
+    ['expired', { remainingSeconds: 0 }, '有効期限'],
+    ['missing update state', { updating: undefined }, '接続先'],
+    ['already updating', { updating: true }, '接続先'],
+  ] as const)('blocks transfer on %s then rechecks the same session', async (_, data, text) => {
+    webBrowser(undefined, true);
+    render(<Panel target="esp32" web />);
+    await prepare();
+    if (!data) mocks.readEsp.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    else mocks.readEsp.mockResolvedValueOnce({ portalActive: true, updating: false, ssid: controlStatus.ssid, ...data });
+    fireEvent.click(await button());
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(screen.queryByRole('button', { name: '更新を開始' })).toBeNull();
+    fireEvent.click(await button());
+    expect(await screen.findByRole('button', { name: '更新を開始' })).toBeEnabled();
+    expect(mocks.downloadEsp).toHaveBeenCalledOnce();
+    expect(mocks.uploadEsp).not.toHaveBeenCalled();
+  });
+
+  it('discards the status for an old token even when the network name is unchanged', async () => {
+    webBrowser();
+    let finish!: (value: unknown) => void;
+    mocks.readEsp.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    mocks.control.mockResolvedValue(controlStatus);
+    const panel = (token: string) => <OtaPanel isConnected capabilitiesStatus={null}
+      otaControlStatus={{ ...controlStatus, token }} otaControlBusy={false}
+      platformInfo={{ platform: 'web', adapterType: 'WebBluetooth', isSupported: true }}
+      onRefreshOtaControlStatus={vi.fn()} onWriteOtaControl={mocks.control} />;
+    const view = render(panel(controlStatus.token));
+    await prepare();
+    fireEvent.click(await button());
+    await waitFor(() => expect(mocks.readEsp).toHaveBeenCalledOnce());
+    view.rerender(panel('replacement'));
+    expect(mocks.readEsp.mock.calls[0][1].aborted).toBe(true);
+    await act(async () => { finish({ portalActive: true, updating: false, ssid: controlStatus.ssid }); });
+    expect(screen.queryByRole('button', { name: '更新を開始' })).toBeNull();
+    expect(mocks.uploadEsp).not.toHaveBeenCalled();
+  });
+
+  it('invalidates a previously ready Web session when its TTL elapses', async () => {
+    webBrowser();
+    mocks.readEsp.mockResolvedValue({ portalActive: true, updating: false, ssid: controlStatus.ssid, remainingSeconds: 1 });
+    render(<Panel target="esp32" web />);
+    await prepare();
+    const check = await button();
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(check); });
+      expect(screen.getByText('更新を開始')).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1001); });
+      expect(screen.queryByText('更新を開始')).toBeNull();
+      expect(screen.getByRole('alert')).toHaveTextContent('有効期限');
+      expect(mocks.uploadEsp).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('keeps progress visible when the Web approval expires during an upload', async () => {
+    webBrowser();
+    mocks.readEsp.mockResolvedValue({ portalActive: true, updating: false, ssid: controlStatus.ssid, remainingSeconds: 1 });
+    let finish!: () => void;
+    mocks.uploadEsp.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    render(<Panel target="esp32" web />);
+    await prepare();
+    const confirm = await button();
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(confirm); });
+      fireEvent.click(screen.getByText('更新を開始'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1001); });
+      expect(screen.getByText('更新しています')).toBeInTheDocument();
+      expect(screen.queryByText(/有効期限/)).toBeNull();
+      await act(async () => { finish(); });
+      expect(screen.getByText('更新が完了しました')).toBeInTheDocument();
+      expect(mocks.uploadEsp).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('aborts a stalled Web status and ignores its later success', async () => {
+    webBrowser();
+    let finish!: (status: unknown) => void;
+    mocks.readEsp.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    render(<Panel target="esp32" web />);
+    await prepare();
+    const check = await button();
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(check); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(29999); });
+      expect(mocks.readEsp.mock.calls[0][1].aborted).toBe(false);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(mocks.readEsp.mock.calls[0][1].aborted).toBe(true);
+      await act(async () => { finish({ portalActive: true, ssid: controlStatus.ssid }); });
+      expect(screen.queryByText('更新を開始')).toBeNull();
+      expect(screen.getByRole('alert')).toHaveTextContent('応答を確認できません');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('cancels a pending initial claim on dismissal and ignores the old response', async () => {
+    webBrowser();
+    let finish!: (value: unknown) => void;
+    mocks.claimInitial.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    fireEvent.click(await initial());
+    await waitFor(() => expect(mocks.claimInitial).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole('button', { name: '初回セットアップを閉じる' }));
+    expect(mocks.claimInitial.mock.calls[0][2].aborted).toBe(true);
+    await act(async () => { finish({ remainingSeconds: 30 }); });
+    expect(mocks.readEsp).not.toHaveBeenCalled();
+    expect(mocks.uploadEsp).not.toHaveBeenCalled();
+  });
+});
 
 describe('STM32 Web update workflow', () => {
   it.each([false, true])('requires manual Wi-Fi and an explicit write on Web (Android=%s)', async (android) => {
@@ -243,6 +632,20 @@ describe('STM32 Web update workflow', () => {
     expect(mocks.write).not.toHaveBeenCalled();
   });
 
+  it.each([{ sessionBound: false }, { sessionReleaseTag: 'changed' }, { sessionTarget: 'wrong' },
+    { phase: 'receiving' }, { phase: 'writing' }, { writeStartPending: true }])(
+    'rechecks the session and activity immediately before upload %o', async change => {
+      webBrowser();
+      mocks.readStm.mockResolvedValueOnce(emptyStatus).mockResolvedValue({ ...emptyStatus, ...change });
+      render(<Panel web />);
+      await prepare();
+      fireEvent.click(await screen.findByRole('button', { name: '接続を確認' }));
+      await waitFor(() => expect(mocks.readStm).toHaveBeenCalledTimes(2));
+      expect(mocks.uploadStm).not.toHaveBeenCalled();
+      expect(mocks.probe).not.toHaveBeenCalled();
+      expect(mocks.write).not.toHaveBeenCalled();
+    });
+
   it('does not transfer or write when the HTTP release binding differs', async () => {
     webBrowser();
     mocks.readStm.mockResolvedValue({ ...emptyStatus, sessionReleaseTag: 'another-release' });
@@ -281,13 +684,14 @@ describe('One user-facing update workflow', () => {
   it('waits for the user to confirm the white LED before joining Wi-Fi in initial setup', async () => {
     let finishSoftApBoot!: () => void;
     mocks.wait.mockImplementationOnce(() => new Promise<void>((resolve) => { finishSoftApBoot = resolve; }));
-    mocks.readEsp.mockResolvedValue({ state: 'ready', portalActive: true, updating: false,
-      ssid: 'ULSA-EVO-INITIAL', initialSetup: true, firmwareProfile: 'initial' });
+    mocks.readEsp.mockResolvedValue({ state: 'Portal Active', portalActive: true, updating: false,
+      ssid: 'ULSA-EVO-INITIAL', initialSetup: true, firmwareProfile: 'initial',
+      purpose: 'esp32_ota', sessionOrigin: 'initial_setup', targetProfile: 'demo', remainingSeconds: 60 });
     render(<OtaPanel presentation="initialSetup" isConnected={false} capabilitiesStatus={null}
       otaControlStatus={null} otaControlBusy={false}
       platformInfo={{ platform: 'ios', adapterType: 'Capacitor', isSupported: true }}
       onRefreshOtaControlStatus={vi.fn()} onWriteOtaControl={vi.fn()} />);
-    await screen.findByRole('heading', { name: 'アプリ接続にはファームウェア更新が必要です' });
+    await screen.findByRole('heading', { name: 'ULSA EVOをアプリと連携するには' });
     for (const label of ['評価・開発用デモファームウェア', '動作保証はありません', '保証・補償について', 'オープンソースとして公開']) {
       fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(label) }));
     }
@@ -308,8 +712,9 @@ describe('One user-facing update workflow', () => {
 
   it('shows a bounded Initial Wi-Fi failure and retries without another button hold or BLE', async () => {
     mocks.claimInitial.mockRejectedValue(new Error('network unavailable'));
-    mocks.readEsp.mockResolvedValue({ state: 'ready', portalActive: true, updating: false,
-      ssid: 'ULSA-EVO-INITIAL', initialSetup: true, firmwareProfile: 'initial' });
+    mocks.readEsp.mockResolvedValue({ state: 'Portal Active', portalActive: true, updating: false,
+      ssid: 'ULSA-EVO-INITIAL', initialSetup: true, firmwareProfile: 'initial',
+      purpose: 'esp32_ota', sessionOrigin: 'initial_setup', targetProfile: 'demo', remainingSeconds: 60 });
     render(<OtaPanel presentation="initialSetup" isConnected={false} capabilitiesStatus={null}
       otaControlStatus={null} otaControlBusy={false}
       platformInfo={{ platform: 'ios', adapterType: 'Capacitor', isSupported: true }}
@@ -320,6 +725,7 @@ describe('One user-facing update workflow', () => {
     fireEvent.click(screen.getByText('インストールを始める'));
     fireEvent.click(await screen.findByText('白く点灯したので次へ'));
     expect(await screen.findByRole('alert')).toHaveTextContent('本体の更新ページに到達できません');
+    expect(document.body).not.toHaveTextContent(/iPhone|iPad/);
     expect(screen.getByRole('alert')).toHaveTextContent('iOS code -1009');
     expect(mocks.probeInitial).toHaveBeenCalledOnce();
     const retry = screen.getByText('接続を再確認');
@@ -345,6 +751,7 @@ describe('One user-facing update workflow', () => {
     fireEvent.click(screen.getByText('インストールを始める'));
     fireEvent.click(await screen.findByText('白く点灯したので次へ'));
     expect(await screen.findByRole('alert')).toHaveTextContent('更新ページには到達できますが');
+    expect(document.body).not.toHaveTextContent(/iPhone|iPad/);
     expect(mocks.probeInitial).toHaveBeenCalledOnce();
   });
 
@@ -368,8 +775,9 @@ describe('One user-facing update workflow', () => {
   it('retries one transient iOS Wi-Fi join error during Initial setup', async () => {
     mocks.join.mockResolvedValueOnce({ ssid: 'ULSA-EVO-INITIAL', connected: false, reason: 'pending' })
       .mockResolvedValueOnce({ ssid: 'ULSA-EVO-INITIAL', connected: true });
-    mocks.readEsp.mockResolvedValue({ state: 'ready', portalActive: true, updating: false,
-      ssid: 'ULSA-EVO-INITIAL', initialSetup: true, firmwareProfile: 'initial' });
+    mocks.readEsp.mockResolvedValue({ state: 'Portal Active', portalActive: true, updating: false,
+      ssid: 'ULSA-EVO-INITIAL', initialSetup: true, firmwareProfile: 'initial',
+      purpose: 'esp32_ota', sessionOrigin: 'initial_setup', targetProfile: 'demo', remainingSeconds: 60 });
     render(<OtaPanel presentation="initialSetup" isConnected={false} capabilitiesStatus={null}
       otaControlStatus={null} otaControlBusy={false}
       platformInfo={{ platform: 'ios', adapterType: 'Capacitor', isSupported: true }}
@@ -487,7 +895,7 @@ describe('One user-facing update workflow', () => {
     await prepare();
     expect(screen.getByRole('heading', { name: '更新データを準備しています' })).toBeInTheDocument();
     expect(screen.queryByText('本体に接続しています')).not.toBeInTheDocument();
-    await act(async () => { downloaded(new File(['data'], 'firmware.bin')); });
+    await act(async () => { downloaded(target === 'stm32' ? new File(['pkg'], release.assetName) : new File(['firmware'], 'firmware.bin')); });
     await waitFor(() => expect(mocks.control).toHaveBeenCalledWith('preparePortal'));
     expect(screen.getByRole('heading', { name: '本体操作の準備中です' })).toBeInTheDocument();
     expect(screen.getByText('本体ボタンはまだ押さずにお待ちください。')).toBeInTheDocument();
@@ -495,10 +903,10 @@ describe('One user-facing update workflow', () => {
     await act(async () => { prepared(); });
     await waitFor(() => expect(mocks.join).toHaveBeenCalledOnce());
     expect(screen.getByRole('heading', { name: '本体に接続しています' })).toBeInTheDocument();
-    const wifiInstruction = screen.getByText('iPhoneのWi-Fi接続確認で「接続」を選んでください。');
+    const wifiInstruction = screen.getByText('Wi-Fi接続の確認画面で「接続」を選んでください。');
     expect(wifiInstruction.closest('.firmware-update-footer')).not.toBeNull();
     expect(screen.getByRole('heading', { name: '本体に接続しています' }).parentElement)
-      .not.toHaveTextContent('iPhoneのWi-Fi接続確認で「接続」を選んでください。');
+      .not.toHaveTextContent('Wi-Fi接続の確認画面で「接続」を選んでください。');
     await act(async () => { joined(); });
     await screen.findByRole('button', { name: '更新を開始' });
   });
@@ -631,7 +1039,7 @@ describe('One user-facing update workflow', () => {
     ['ESP32 OTA Controlの応答が不正です', '本体との接続を確認できませんでした。Wi-Fiの接続先を確認して、もう一度お試しください。'],
     ['本体での許可時間が終了しました', '本体ボタンの受付時間が終了しました。更新準備からやり直してください。'],
     ['Demo firmwareのBLE identityを確認できませんでした', '更新後の本体へ接続できませんでした。本体の再起動を待ってから、接続を確認してください。'],
-    ['Initialの更新はiOSアプリ、またはLocal Network Access対応Chromiumで実行してください', 'この端末では更新できません。iPhoneアプリか対応するパソコンのブラウザを使用してください。'],
+    ['Initialの更新はiOSアプリ、またはLocal Network Access対応Chromiumで実行してください', 'この画面では更新できません。対応するChromeまたはEdgeで開いてください。'],
   ])('replaces internal update wording with an actionable message', (raw, expected) => {
     expect(firmwareUpdateError(raw)).toBe(expected);
   });

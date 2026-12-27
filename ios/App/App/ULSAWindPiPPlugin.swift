@@ -289,7 +289,7 @@ final class ULSAWindPiPPlugin: CAPPlugin,
             ?? .disabled
         let appLogState = call.getString("appLogState").flatMap(ULSAWindPiPLogState.init(rawValue:))
             ?? .disabled
-        return ULSAWindPiPSnapshot(
+        var snapshot = ULSAWindPiPSnapshot(
             windSpeedMps: state == .live ? speed : nil,
             windDirectionDegrees: state == .live ? direction : nil,
             temperatureCelsius: state == .live ? temperature : nil,
@@ -303,8 +303,14 @@ final class ULSAWindPiPPlugin: CAPPlugin,
             appLogState: appLogState,
             appLogDetail: normalizedDetail(call.getString("appLogDetail")),
             themeVariant: theme,
-            capturedAtMs: call.getDouble("capturedAtMs") ?? Date().timeIntervalSince1970 * 1000
+            capturedAtMs: call.getDouble("capturedAtMs") ?? Date().timeIntervalSince1970 * 1000,
+            measurementNotice: state == .live ? call.getString("measurementNotice").map { String($0.prefix(16)) } : nil,
+            temperatureReceivedAtMs: call.getDouble("temperatureReceivedAtMs"),
+            soundSpeedReceivedAtMs: call.getDouble("soundSpeedReceivedAtMs"),
+            headingSpeedReceivedAtMs: call.getDouble("headingSpeedReceivedAtMs")
         )
+        snapshot.expireTelemetry(nowMs: Date().timeIntervalSince1970 * 1_000, staleIntervalMs: staleIntervalMs)
+        return snapshot
     }
 
     private func finiteDouble(_ value: Double?) -> Double? {
@@ -359,9 +365,10 @@ final class ULSAWindPiPPlugin: CAPPlugin,
         }
     }
 
-    private func snapshotForRendering() -> ULSAWindPiPSnapshot {
-        guard latestSnapshot.dataState == .live,
-              Date().timeIntervalSince1970 * 1_000 - latestSnapshot.capturedAtMs > staleIntervalMs else {
+    private func snapshotForRendering(nowMs: Double = Date().timeIntervalSince1970 * 1_000) -> ULSAWindPiPSnapshot {
+        guard latestSnapshot.dataState == .live else { return latestSnapshot }
+        latestSnapshot.expireTelemetry(nowMs: nowMs, staleIntervalMs: staleIntervalMs)
+        guard nowMs - latestSnapshot.capturedAtMs > staleIntervalMs else {
             return latestSnapshot
         }
         return ULSAWindPiPSnapshot(

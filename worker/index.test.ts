@@ -172,6 +172,101 @@ describe('ULSA EVO Cloudflare Worker', () => {
     expect((await fetchWorker(new Request('https://app.example/api/release-identity'), env)).status).toBe(503);
   });
 
+  it('publishes Android availability only for a confirmed store package on the production deployment', async () => {
+    const { env } = createTestEnv();
+    const binding = { channel: 'production', packageId: 'com.strvsn.example', version: '1.3.0', versionCode: 9 };
+    const get = (entry: unknown, method = 'GET') => fetchWorker(
+      new Request('https://app.example/api/android/release', { method }),
+      { ...env, ANDROID_PUBLIC_RELEASE: JSON.stringify(entry) });
+    expect((await get(binding)).status).toBe(404);
+    const identity = {
+      schemaVersion: 1, product: 'ulsa-evo-app', appVersion: '1.0.0', sourceSha: 'a'.repeat(40),
+      clientAssetsSha256: 'b'.repeat(64), stm32UpdaterEnabled: true, releaseChannel: 'staging',
+      deploymentId: '12345', esp32CatalogPath: '/api/firmware/releases',
+      stm32CatalogPath: '/api/stm32-firmware/releases',
+    };
+    vi.stubGlobal('__ULSA_RELEASE_IDENTITY__', identity);
+    try {
+      expect((await get(binding)).status).toBe(404);
+      identity.releaseChannel = 'production';
+      for (const invalid of [null, undefined, { ...binding, packageId: 'com.strvsn.example.dev' },
+        { ...binding, channel: 'testing' }, { ...binding, versionCode: 0 }, { ...binding, version: '1.3.0-dev' }]) {
+        expect((await get(invalid)).status).toBe(404);
+      }
+      expect((await get(binding, 'POST')).status).toBe(405);
+      const origin = { headers: { Origin: 'https://localhost' } };
+      const restricted = { ...env, ALLOWED_ORIGINS: 'https://app.example', ANDROID_PUBLIC_RELEASE: JSON.stringify(binding) };
+      const fromAndroid = await fetchWorker(new Request('https://app.example/api/android/release', origin), restricted);
+      expect(fromAndroid.headers.get('access-control-allow-origin')).toBe('https://localhost');
+      expect((await fetchWorker(new Request('https://app.example/api/release-identity', origin), restricted)).status).toBe(403);
+      const response = await get({ ...binding, storeUrl: 'https://example.invalid' });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+      expect(await response.json()).toEqual({ ...binding, product: 'ulsa-evo-app', schemaVersion: 1 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('reports only the verified public App Store listing through a fixed lookup', async () => {
+    const { env } = createTestEnv();
+    const upstream = vi.fn(async () => Response.json({
+      resultCount: 1,
+      results: [{ trackId: 6787422799, bundleId: 'com.strvsn.ulsaEvoApp', version: '1.2.1' }],
+    }));
+    vi.stubGlobal('fetch', upstream);
+    try {
+      const response = await fetchWorker(new Request('https://app.example/api/app-store/release'), env);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+      expect(await response.json()).toEqual({
+        version: '1.2.1', storefront: 'JP',
+        storeUrl: 'https://apps.apple.com/jp/app/id6787422799',
+      });
+      expect(upstream).toHaveBeenCalledWith(
+        'https://itunes.apple.com/lookup?id=6787422799&country=jp&entity=software',
+        expect.objectContaining({ headers: { Accept: 'application/json' } }),
+      );
+      expect((await fetchWorker(new Request('https://app.example/api/app-store/release', {
+        method: 'POST',
+      }), env)).status).toBe(405);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not expose a listing when Apple returns another app or no published version', async () => {
+    const { env } = createTestEnv();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      resultCount: 1,
+      results: [{ trackId: 6787422799, bundleId: 'different.app', version: '9.9.9' }],
+    })));
+    try {
+      const response = await fetchWorker(new Request('https://app.example/api/app-store/release'), env);
+      expect(response.status).toBe(503);
+      expect((await response.json()).code).toBe('app_store_unavailable');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('rejects mismatched STM32 catalog version and FWREV identifiers', async () => {
+    const { env, bucket } = createTestEnv();
+    for (const release of [
+      { ...stm32Catalog.releases[0], releaseTag: 'stm32-1.0.0-field.2' },
+      { ...stm32Catalog.releases[0], tag: 'stm32-fw-v1.0.1-r1' },
+    ]) {
+      bucket.put('catalog/stm32.json', JSON.stringify({
+        ...stm32Catalog, releases: [release],
+      }));
+      const response = await fetchWorker(new Request('https://app.example/api/stm32-firmware/releases', {
+        headers: { 'X-ULSA-STM32-Client-Contract': '3' },
+      }), env);
+      expect(response.status).toBe(502);
+      expect((await response.json()).code).toBe('catalog_invalid');
+    }
+  });
+
   it('maps the private ESP32 catalog to the existing client response without object keys', async () => {
     const { env } = createTestEnv();
     const response = await fetchWorker(new Request('https://app.example/api/firmware/releases'), env);
@@ -315,6 +410,7 @@ describe('ULSA EVO Cloudflare Worker', () => {
     const payload = await currentClient.json();
     expect(payload.releases[0]).toMatchObject({
       target: 'ULSA_EVO_STM32_F411',
+      firmwareRevision: 1,
       packageSha256: 'b'.repeat(64),
       minClientContract: 3,
     });

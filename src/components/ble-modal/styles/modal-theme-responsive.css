@@ -47,7 +47,7 @@
   margin-top: 10px;
 }
 
-.device-id {
+.ble-device-serial {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 11px;
   color: rgba(255, 255, 255, 0.58);
@@ -350,7 +350,7 @@
 .ble-modal-light .i2c-config-support-message,
 .ble-modal-light .rtc-time-note,
 .ble-modal-light .ble-instruction,
-.ble-modal-light .device-id,
+.ble-modal-light .ble-device-serial,
 .ble-modal-light .ble-build-info {
   color: rgba(0, 0, 0, 0.58);
 }
@@ -375,7 +375,7 @@
   border-radius: 22px;
   background: linear-gradient(135deg, rgba(108, 117, 125, 0.96), rgba(73, 80, 87, 0.96));
   border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.36);
+  box-shadow: var(--instrument-dialog-shadow);
   color: rgba(255, 255, 255, 0.94);
   overflow: hidden;
 }

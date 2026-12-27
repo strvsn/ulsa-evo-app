@@ -104,6 +104,9 @@ export const assessGnssMotion = (
   if (sample.authorization === 'unsupported') {
     return invalidAssessment('unavailable', 'この端末ではGNSS情報を利用できません');
   }
+  if (sample.authorization === 'authorized' && sample.accuracyAuthorization === 'reduced') {
+    return invalidAssessment('lowAccuracy', '設定でこのアプリの「正確な位置情報」をオンにしてください');
+  }
   if (sample.authorization === 'notDetermined' || !sample.available) {
     return invalidAssessment('requesting', 'GNSSの速度情報を待っています');
   }
@@ -133,9 +136,6 @@ export const assessGnssMotion = (
   const ageMs = nowMs - timestampMs;
   if (ageMs > GNSS_LOCATION_STALE_MS || ageMs < -1_000) {
     return invalidAssessment('stale', 'GNSS情報の更新が停止しています');
-  }
-  if (sample.accuracyAuthorization === 'reduced') {
-    return invalidAssessment('lowAccuracy', 'iPhoneの「正確な位置情報」をオンにしてください');
   }
   const wasUsable = context.previousAssessment?.usable === true;
 
@@ -167,14 +167,20 @@ export const assessGnssMotion = (
   const horizontalAccuracyLimit = wasUsable
     ? GNSS_RETAIN_MAX_HORIZONTAL_ACCURACY_METERS
     : GNSS_MAX_HORIZONTAL_ACCURACY_METERS;
-  if (
-    speedAccuracyMps > speedAccuracyLimit
-    || horizontalAccuracyMeters > horizontalAccuracyLimit
-  ) {
-    const reason = speedAccuracyMps > speedAccuracyLimit
-      ? `GNSS速度精度 ${speedAccuracyMps.toFixed(1)} m/s（${speedAccuracyLimit.toFixed(1)}以下が必要）`
-      : `GNSS位置精度 ${Math.round(horizontalAccuracyMeters)} m（${horizontalAccuracyLimit}以下が必要）`;
-    return invalidAssessment('lowAccuracy', reason);
+  // If rounding would show a rejected measurement equal to the limit, state
+  // the exceeded limit instead. Always assess the unrounded measurement.
+  if (speedAccuracyMps > speedAccuracyLimit) {
+    const measured = speedAccuracyMps.toFixed(1);
+    const limit = speedAccuracyLimit.toFixed(1);
+    return invalidAssessment('lowAccuracy', measured === limit
+      ? `GNSS速度精度が${limit} m/sを超えています`
+      : `GNSS速度精度 ${measured} m/s（${limit}以下が必要）`);
+  }
+  if (horizontalAccuracyMeters > horizontalAccuracyLimit) {
+    const measured = Math.round(horizontalAccuracyMeters);
+    return invalidAssessment('lowAccuracy', measured === horizontalAccuracyLimit
+      ? `GNSS位置精度が${horizontalAccuracyLimit} mを超えています`
+      : `GNSS位置精度 ${measured} m（${horizontalAccuracyLimit}以下が必要）`);
   }
 
   const { courseDegrees, courseAccuracyDegrees } = sample;
@@ -195,10 +201,10 @@ export const assessGnssMotion = (
     ? GNSS_RETAIN_MAX_COURSE_ACCURACY_DEGREES
     : GNSS_MAX_COURSE_ACCURACY_DEGREES;
   if (courseAccuracyDegrees > courseAccuracyLimit) {
-    return invalidAssessment(
-      'lowAccuracy',
-      `GNSS方位精度 ±${Math.round(courseAccuracyDegrees)}°（±${courseAccuracyLimit}°以内が必要）`,
-    );
+    const measured = Math.round(courseAccuracyDegrees);
+    return invalidAssessment('lowAccuracy', measured === courseAccuracyLimit
+      ? `GNSS方位精度が±${courseAccuracyLimit}°を超えています`
+      : `GNSS方位精度 ±${measured}°（±${courseAccuracyLimit}°以内が必要）`);
   }
 
   return {
@@ -218,8 +224,11 @@ const bearingVector = (speed: number, bearingDegrees: number) => {
   };
 };
 
-const vectorBearing = (east: number, north: number): number =>
-  normalizeDegrees(Math.atan2(east, north) * (180 / Math.PI));
+// An infinitesimal negative angle can round to exactly 360 when normalized.
+const windBearing = (degrees: number): number => {
+  const bearing = normalizeDegrees(degrees);
+  return bearing === 360 || bearing === 0 ? 0 : bearing;
+};
 
 /**
  * Removes the iPhone/vehicle ground-velocity vector from the apparent wind.
@@ -252,7 +261,7 @@ export const calculateTrueWind = (input: TrueWindInput): TrueWindSolution | null
     return null;
   }
 
-  const apparentDirectionFromTrueNorthDegrees = normalizeDegrees(
+  const apparentDirectionFromTrueNorthDegrees = windBearing(
     apparentDirectionFromDeviceDegrees + deviceTrueHeadingDegrees,
   );
   const apparentFrom = bearingVector(
@@ -264,18 +273,24 @@ export const calculateTrueWind = (input: TrueWindInput): TrueWindSolution | null
     : { east: 0, north: 0 };
   const trueToEast = -apparentFrom.east + platformTo.east;
   const trueToNorth = -apparentFrom.north + platformTo.north;
-  const speedMps = Math.hypot(trueToEast, trueToNorth);
+  const magnitude = Math.hypot(trueToEast, trueToNorth);
+  // Almost equal vectors can lose precision in subtraction (5.01 − 5 < 0.01).
+  // Snap only within rounding error at the input scale, never round measured speeds.
+  const roundoff = 4 * Number.EPSILON * Math.max(apparentSpeedMps, platformSpeedMps);
+  const speedMps = Math.abs(magnitude - TRUE_WIND_CALM_SPEED_MPS) <= roundoff
+    ? TRUE_WIND_CALM_SPEED_MPS
+    : magnitude;
   const isCalm = speedMps < TRUE_WIND_CALM_SPEED_MPS;
   const directionFromTrueNorthDegrees = isCalm
     ? null
-    : vectorBearing(-trueToEast, -trueToNorth);
+    : windBearing(Math.atan2(-trueToEast, -trueToNorth) * (180 / Math.PI));
 
   return {
     speedMps: isCalm ? 0 : speedMps,
     directionFromTrueNorthDegrees,
     directionFromDeviceDegrees: directionFromTrueNorthDegrees === null
       ? null
-      : normalizeDegrees(directionFromTrueNorthDegrees - deviceTrueHeadingDegrees),
+      : windBearing(directionFromTrueNorthDegrees - deviceTrueHeadingDegrees),
     apparentDirectionFromTrueNorthDegrees,
     isCalm,
   };

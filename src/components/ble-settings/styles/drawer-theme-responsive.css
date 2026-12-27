@@ -58,7 +58,6 @@
 
 .ble-settings-drawer-light .ble-settings-drawer-panel {
   border-right-color: rgba(0, 0, 0, 0.12);
-  box-shadow: 22px 0 70px rgba(0, 0, 0, 0.2);
 }
 
 .ble-settings-drawer-light .ble-settings-header,
@@ -220,7 +219,7 @@
   border-radius: 22px;
   background: linear-gradient(135deg, rgba(108, 117, 125, 0.96), rgba(73, 80, 87, 0.96));
   border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.36);
+  box-shadow: var(--instrument-dialog-shadow);
   color: rgba(255, 255, 255, 0.94);
   overflow: hidden;
 }

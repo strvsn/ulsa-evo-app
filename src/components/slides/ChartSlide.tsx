@@ -1,12 +1,14 @@
+import { convertWindSpeed, type WindSpeedUnit } from '../../utils/windSpeedConverter';
 import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, } from 'react';
 import { createPortal } from 'react-dom';
 import { IonCard, IonCardContent, IonSegment, IonLabel, IonToast } from '@ionic/react';
 import { Maximize2, Minimize2 } from 'lucide-react';
-import { type ChartType, type TimeScale, type LineChartRef, type ChartScaleMode, type TemperatureSeriesVisibility, type WindSpeedSeriesVisibility, } from '../charts';
+import { DEFAULT_WIND_SPEED_SERIES_VISIBILITY, type ChartType, type TimeScale, type LineChartRef, type ChartScaleMode, type TemperatureSeriesVisibility, type WindSpeedSeriesVisibility, } from '../charts';
 import type { SensorBufferRefs } from '../../types/sensor';
 import { DEFAULT_ULSA_THEME_INDEX, getUlsaThemeIdFromIndex, themes } from '../../constants/themes';
 import { enterChartFullscreen, exitChartFullscreen, isNativeChartFullscreenAvailable } from '../../services/chartFullscreen';
 import { recordPerfEvent } from '../../utils/renderPerfDiagnostics';
+import { SlideShareAction } from './SlideShareAction';
 import { useLongPressSlideImageShare } from '../../hooks/useLongPressSlideImageShare';
 import { IonicControlSegmentButton, NativeControlButton } from '../controls';
 const LineChart = lazy(() => import('../charts/LineChart'));
@@ -35,7 +37,9 @@ const focusWithoutScrolling = (element: HTMLElement | null) => {
 };
 interface ChartSlideProps {
     isActive?: boolean;
+    drawingPaused?: boolean;
     selectedChart: ChartType;
+    windSpeedUnit?: WindSpeedUnit;
     onChartChange: (chart: ChartType) => void;
     timeScale: TimeScale;
     onTimeScaleChange: (scale: TimeScale) => void;
@@ -47,11 +51,11 @@ interface ChartSlideProps {
     themeIndex: number;
     onInlineLayoutRestored: () => void;
 }
-const ChartSlide: React.FC<ChartSlideProps> = ({ isActive = true, selectedChart, onChartChange, timeScale, onTimeScaleChange, chartScaleMode, onScaleModeCycle, bufferRefs, lastDebugLogTime, lineChartRef, themeIndex, onInlineLayoutRestored, }) => {
+const ChartSlide: React.FC<ChartSlideProps> = ({ isActive = true, drawingPaused = false, selectedChart, windSpeedUnit = 'm/s', onChartChange, timeScale, onTimeScaleChange, chartScaleMode, onScaleModeCycle, bufferRefs, lastDebugLogTime, lineChartRef, themeIndex, onInlineLayoutRestored, }) => {
     recordPerfEvent('ChartSlide.render');
     const imageShare = useLongPressSlideImageShare(isActive);
     const [isFullscreen, setIsFullscreen] = useState(false);
-    const [windSpeedSeriesVisibility, ] = useState<WindSpeedSeriesVisibility>(() => ({ windSpeed: true, windSpeedA: false, windSpeedB: false }));
+    const [windSpeedSeriesVisibility, ] = useState<WindSpeedSeriesVisibility>(DEFAULT_WIND_SPEED_SERIES_VISIBILITY);
     const [temperatureSeriesVisibility, ] = useState<TemperatureSeriesVisibility>(() => ({ temperature: true }));
     const fullscreenContainerRef = useRef<HTMLDivElement>(null);
     const fullscreenDialogRef = useRef<HTMLElement>(null);
@@ -62,7 +66,7 @@ const ChartSlide: React.FC<ChartSlideProps> = ({ isActive = true, selectedChart,
         ? '縦軸: 自動'
         : chartScaleMode === 'fixed'
             ? '縦軸: 標準'
-            : `縦軸上限: ${chartScaleMode}`;
+            : `縦軸上限: ${selectedChart === 'windSpeed' ? +convertWindSpeed(chartScaleMode, windSpeedUnit).toFixed(2) : chartScaleMode}`;
     const currentTheme = themes[themeIndex] || themes[DEFAULT_ULSA_THEME_INDEX];
     const themeClassName = `${getUlsaThemeIdFromIndex(themeIndex) ?? 'light'}-theme`;
     const resizeFullscreenChart = useCallback(() => {
@@ -200,6 +204,7 @@ const ChartSlide: React.FC<ChartSlideProps> = ({ isActive = true, selectedChart,
               <IonLabel>音速</IonLabel>
             </IonicControlSegmentButton>
           </IonSegment>
+          <SlideShareAction className="chart-fullscreen-button" imageShare={imageShare}/>
           {isFullscreen && (<NativeControlButton ref={fullscreenToggleButtonRef} controlSize="I44" className="chart-fullscreen-button chart-fullscreen-close" onClick={closeFullscreen} title="全画面を閉じる" aria-label="全画面を閉じる">
               <Minimize2 className="ulsa-icon" size={18} strokeWidth={2} aria-hidden="true"/>
             </NativeControlButton>)}
@@ -208,7 +213,7 @@ const ChartSlide: React.FC<ChartSlideProps> = ({ isActive = true, selectedChart,
           {isActive && (<Suspense fallback={(<div className="chart-loading-state" role="status">
                   グラフを準備中...
                 </div>)}>
-              <LineChart ref={lineChartRef} isActive={isActive} selectedChart={selectedChart} timeScale={timeScale} chartScaleMode={chartScaleMode} windSpeedSeriesVisibility={windSpeedSeriesVisibility} temperatureSeriesVisibility={temperatureSeriesVisibility} windSpeedBufferRef={bufferRefs.windSpeedBufferRef} windSpeedABufferRef={bufferRefs.windSpeedABufferRef} windSpeedBBufferRef={bufferRefs.windSpeedBBufferRef} windDirectionBufferRef={bufferRefs.windDirectionBufferRef} temperatureBufferRef={bufferRefs.temperatureBufferRef} soundSpeedBufferRef={bufferRefs.soundSpeedBufferRef} timestampBufferRef={bufferRefs.timestampBufferRef} timestampMsBufferRef={bufferRefs.timestampMsBufferRef} lastDebugLogTime={lastDebugLogTime} themeIndex={themeIndex}/>
+              <LineChart ref={lineChartRef} isActive={isActive && !drawingPaused} selectedChart={selectedChart} windSpeedUnit={windSpeedUnit} timeScale={timeScale} chartScaleMode={chartScaleMode} windSpeedSeriesVisibility={windSpeedSeriesVisibility} temperatureSeriesVisibility={temperatureSeriesVisibility} windSpeedBufferRef={bufferRefs.windSpeedBufferRef} windDirectionBufferRef={bufferRefs.windDirectionBufferRef} temperatureBufferRef={bufferRefs.temperatureBufferRef} soundSpeedBufferRef={bufferRefs.soundSpeedBufferRef} timestampBufferRef={bufferRefs.timestampBufferRef} timestampMsBufferRef={bufferRefs.timestampMsBufferRef} lastDebugLogTime={lastDebugLogTime} themeIndex={themeIndex}/>
             </Suspense>)}
           {false}
           <div className="time-scale-buttons">

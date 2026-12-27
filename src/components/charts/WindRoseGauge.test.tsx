@@ -4,10 +4,11 @@ import { Suspense, startTransition, useState } from 'react';
 import WindRoseGauge from './WindRoseGauge';
 import { useDashboardOrientationFlip } from '../../pages/dashboard/useDashboardOrientationFlip';
 
-const drawMocks = vi.hoisted(() => ({ draw: vi.fn(), staticLayer: vi.fn() }));
+const drawMocks = vi.hoisted(() => ({ draw: vi.fn(), readout: vi.fn(), staticLayer: vi.fn() }));
 const motionTestControl = vi.hoisted(() => ({ useRealModel: false }));
 vi.mock('./windRoseCanvasRenderer', () => ({
   drawWindRoseCanvas: drawMocks.draw,
+  drawWindRoseReadout: drawMocks.readout,
   drawWindRoseStaticLayer: drawMocks.staticLayer,
 }));
 vi.mock('@capacitor/core', () => ({
@@ -16,6 +17,7 @@ vi.mock('@capacitor/core', () => ({
 vi.mock('./windRoseMotionModel', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./windRoseMotionModel')>();
   return {
+    ...actual,
     WindRoseMotionModel: class extends actual.WindRoseMotionModel {
       advance(nowMs: number) {
         if (motionTestControl.useRealModel) return super.advance(nowMs);
@@ -65,7 +67,7 @@ describe('WindRoseGauge orientation commit', () => {
     });
     vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(id => { queuedFrames.delete(id); });
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
-      setTransform: vi.fn(),
+      setTransform: vi.fn(), clearRect: vi.fn(),
     } as unknown as CanvasRenderingContext2D);
     vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({
       x: 0, y: 0, top: 0, left: 0, right: 400, bottom: 400,
@@ -84,6 +86,86 @@ describe('WindRoseGauge orientation commit', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     window.__ULSA_NATIVE_RUNTIME = { isIOSAppOnMac: false };
+  });
+
+  it('commits live numbers before the next animation frame and captures the same HOLD values', () => {
+    const capture = vi.fn();
+    const { rerender } = render(<WindRoseGauge {...gaugeProps} onPeakHoldFrameChange={capture} />);
+    flushFrame(0);
+    rerender(<WindRoseGauge {...gaugeProps} windSpeed={0.01} windDirectionContinuous={-47}
+      onPeakHoldFrameChange={capture} />);
+    expect(drawMocks.readout.mock.lastCall?.[1]).toMatchObject({ speedMps: 0.01, directionDegrees: -47 });
+    flushFrame(35);
+    expect(drawMocks.draw.mock.lastCall?.[1].frame.speedMps).toBe(3);
+    expect(capture.mock.lastCall?.[0]).toMatchObject({ speedMps: 0.01, displayDirectionDegrees: 313 });
+  });
+
+  it('reuses geometry and skips identical glyphs without suppressing a new angle', () => {
+    drawMocks.readout.mockClear();
+    const { rerender } = render(<WindRoseGauge {...gaugeProps} />);
+    const geometry = drawMocks.draw.mock.lastCall?.[1].geometry;
+    expect(geometry.bars).toHaveLength(120);
+    expect(drawMocks.readout).toHaveBeenCalledTimes(1);
+    rerender(<WindRoseGauge {...gaugeProps} windDirectionContinuous={0.3} />);
+    flushFrame(35);
+    expect(drawMocks.draw.mock.lastCall?.[1].geometry).toBe(geometry);
+    expect(drawMocks.readout).toHaveBeenCalledTimes(1);
+    rerender(<WindRoseGauge {...gaugeProps} windDirectionContinuous={0.6} />);
+    expect(drawMocks.readout).toHaveBeenCalledTimes(2);
+    rerender(<WindRoseGauge {...gaugeProps} isActive={false} />);
+    drawMocks.draw.mockClear();
+    flushFrame(80);
+    expect(drawMocks.draw).not.toHaveBeenCalled();
+    rerender(<WindRoseGauge {...gaugeProps} windSpeed={1.5} />);
+    expect(drawMocks.readout.mock.lastCall?.[1].speedMps).toBe(1.5);
+  });
+
+  it('skips settled rays while keeping captures current and repainting on style changes or restoration', () => {
+    const capture = vi.fn();
+    const inputs = { ...gaugeProps, trueHeading: null, onPeakHoldFrameChange: capture };
+    const { rerender } = render(<WindRoseGauge {...inputs} sampleTimestampMs={1} />);
+    drawMocks.draw.mockClear();
+    rerender(<WindRoseGauge {...inputs} sampleTimestampMs={2} windDirectionContinuous={0.3} />);
+    flushFrame(40);
+    expect(drawMocks.draw).not.toHaveBeenCalled();
+    expect(capture.mock.lastCall?.[0].displayDirectionDegrees).toBeCloseTo(0.3);
+    rerender(<WindRoseGauge {...inputs} sampleTimestampMs={3} themeVariant="light" />);
+    flushFrame(80);
+    expect(drawMocks.draw).toHaveBeenCalledTimes(1);
+    fireEvent(screen.getByRole('img'), new Event('contextrestored'));
+    flushFrame(120);
+    expect(drawMocks.draw).toHaveBeenCalledTimes(2);
+    rerender(<WindRoseGauge {...inputs} sampleTimestampMs={4} themeVariant="light" windSpeed={0} />);
+    flushFrame(160);
+    rerender(<WindRoseGauge {...inputs} sampleTimestampMs={5} themeVariant="light" windSpeed={0} />);
+    flushFrame(200);
+    expect(drawMocks.draw).toHaveBeenCalledTimes(3);
+    expect(capture.mock.lastCall?.[0]).toBeNull();
+    rerender(<WindRoseGauge {...inputs} sampleTimestampMs={6} themeVariant="light" />);
+    flushFrame(240);
+    expect(drawMocks.draw).toHaveBeenCalledTimes(4);
+    const holds = [{ ...capture.mock.lastCall?.[0], bankIndex: 0 }];
+    rerender(<WindRoseGauge {...inputs} sampleTimestampMs={7} themeVariant="light" peakHolds={holds} />);
+    flushFrame(280);
+    expect(drawMocks.draw).toHaveBeenCalledTimes(5);
+  });
+
+  it('hides direction immediately at zero while the animation still has its preceding angle', () => {
+    const capture = vi.fn();
+    const { rerender } = render(<WindRoseGauge {...gaugeProps} windDirectionContinuous={123} onPeakHoldFrameChange={capture} />);
+    flushFrame(0);
+    expect(drawMocks.draw.mock.lastCall?.[1].hasCurrentWindDirection).toBe(true);
+    rerender(<WindRoseGauge {...gaugeProps} windSpeed={0} windDirectionContinuous={123} onPeakHoldFrameChange={capture} />);
+    flushFrame(35);
+    expect(drawMocks.draw.mock.lastCall?.[1].hasCurrentWindData).toBe(true);
+    expect(drawMocks.draw.mock.lastCall?.[1].hasCurrentWindDirection).toBe(false);
+    expect(capture.mock.lastCall?.[0]).toBeNull();
+    expect(screen.getByRole('img').getAttribute('aria-label')).toContain('風向 風向未定');
+    expect(screen.getByRole('img').getAttribute('aria-label')).not.toContain('123 度');
+    rerender(<WindRoseGauge {...gaugeProps} windSpeed={0.01} windDirectionContinuous={123} onPeakHoldFrameChange={capture} />);
+    flushFrame(70);
+    expect(drawMocks.draw.mock.lastCall?.[1].hasCurrentWindDirection).toBe(true);
+    expect(capture.mock.lastCall?.[0]).not.toBeNull();
   });
 
   it('ignores physical device orientation on Mac without rotating the measured wind', () => {
@@ -209,6 +291,24 @@ describe('WindRoseGauge orientation commit', () => {
     expect(screen.queryByText('pending rotation')).not.toBeInTheDocument();
     flushFrame(35);
     expect(drawMocks.draw.mock.lastCall?.[1].screenRotationDegrees).toBe(0);
+  });
+
+  it('resets the live peak and HOLD source when switching between apparent and true wind on the same sample', () => {
+    motionTestControl.useRealModel = true;
+    const capture = vi.fn();
+    const packet = { ...gaugeProps, sampleTimestampMs: 1_000, onPeakHoldFrameChange: capture };
+    const { rerender } = render(<WindRoseGauge {...packet} directionReference="trueNorth" />);
+    flushFrame(500);
+    for (const [reference, angle] of [['trueWind', 180], ['gnssPending', 0], ['trueWind', 180], ['trueNorth', 0]] as const) {
+      rerender(<WindRoseGauge {...packet} directionReference={reference} windDirectionContinuous={angle} />);
+      flushFrame(now + 35);
+      const frame = drawMocks.draw.mock.lastCall?.[1].frame;
+      expect(frame.peakDirectionDegrees).toBe(angle);
+      expect(frame.rayActivity[(angle + 180) % 360 / 3]).toBe(0);
+      expect(capture.mock.lastCall?.[0]).toMatchObject({
+        directionReference: reference, displayDirectionDegrees: angle,
+      });
+    }
   });
 
   it('records the captured geographic reference rotation, not only its numeric bearing', () => {

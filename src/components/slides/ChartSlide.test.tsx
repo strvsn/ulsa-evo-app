@@ -33,13 +33,9 @@ vi.mock('../charts', async () => {
     return {
         DEFAULT_WIND_SPEED_SERIES_VISIBILITY: {
             windSpeed: true,
-            windSpeedA: true,
-            windSpeedB: true,
         },
         WIND_SPEED_SERIES: [
-            { key: 'windSpeed', name: '風速', color: '#0A84FF' },
-            { key: 'windSpeedA', name: 'A方向', color: '#FF9F0A' },
-            { key: 'windSpeedB', name: 'B方向', color: '#64D2FF' }
+            { key: 'windSpeed', name: '風速', color: '#0A84FF' }
         ],
         DEFAULT_TEMPERATURE_SERIES_VISIBILITY: {
             temperature: true,
@@ -62,14 +58,12 @@ vi.mock('../charts/LineChart', async () => {
         }, ref) => {
             lineChartRenderStats.count += 1;
             React.useImperativeHandle(ref, () => lineChartImperativeMocks);
-            return (<div data-testid="line-chart" data-active={String(props.isActive)} data-selected-chart={props.selectedChart} data-time-scale={props.timeScale} data-scale-mode={String(props.chartScaleMode)} data-pulse-a12={false} data-pulse-a21={false} data-pulse-b12={false} data-pulse-b21={false} data-wind-speed={String(props.windSpeedSeriesVisibility?.windSpeed)} data-wind-speed-a={String(props.windSpeedSeriesVisibility?.windSpeedA)} data-wind-speed-b={String(props.windSpeedSeriesVisibility?.windSpeedB)} data-temperature={String(props.temperatureSeriesVisibility?.temperature)} data-board-temperature={false}/>);
+            return (<div data-testid="line-chart" data-active={String(props.isActive)} data-selected-chart={props.selectedChart} data-time-scale={props.timeScale} data-scale-mode={String(props.chartScaleMode)} data-pulse-a12={false} data-pulse-a21={false} data-pulse-b12={false} data-pulse-b21={false} data-wind-speed={String(props.windSpeedSeriesVisibility?.windSpeed)} data-temperature={String(props.temperatureSeriesVisibility?.temperature)} data-board-temperature={false}/>);
         }),
     };
 });
 const createBufferRefs = (): SensorBufferRefs => ({
     windSpeedBufferRef: { current: new NumericRingBuffer(10) },
-    windSpeedABufferRef: { current: new NumericRingBuffer(10) },
-    windSpeedBBufferRef: { current: new NumericRingBuffer(10) },
     windDirectionBufferRef: { current: new NumericRingBuffer(10) },
     temperatureBufferRef: { current: new NumericRingBuffer(10) },
     soundSpeedBufferRef: { current: new NumericRingBuffer(10) },
@@ -135,8 +129,8 @@ describe('ChartSlide', () => {
         expect(screen.getByTestId('line-chart')).toHaveAttribute('data-pulse-a12', 'false');
         expect(screen.getByTestId('line-chart')).toHaveAttribute('data-pulse-a21', 'false');
         expect(screen.getByTestId('line-chart')).toHaveAttribute('data-wind-speed', 'true');
-        expect(screen.getByTestId('line-chart')).toHaveAttribute('data-wind-speed-a', 'false');
-        expect(screen.getByTestId('line-chart')).toHaveAttribute('data-wind-speed-b', 'false');
+        expect(screen.queryByRole('button', { name: /^[AB]方向/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: '風速 表示中' })).toBeNull();
     });
     it('shows only the primary temperature series and no legend in the user view', () => {
         renderChartSlide({ isActive: true, selectedChart: 'temperature' });

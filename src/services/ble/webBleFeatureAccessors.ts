@@ -2,12 +2,13 @@ import type { BLECapabilitiesStatus, DeviceHealthStatus, DeviceInfo, DeviceModeS
 import { CHARACTERISTIC_UUIDS, SERVICE_UUIDS } from './bleConstants';
 import { parseBLECapabilitiesStatus, parseDeviceHealthStatus, parseSampleMetadataStatus, parseCardLogDetailStatus, parseCardStatus, parseStm32FirmwareVersionStatus, parseString, } from './bleDataParser';
 import { createEmptyDeviceInfo } from './sensorDataDefaults';
+import { parseProductSerial } from '../nfc/routing';
 import { parseDeviceModeStatus } from './deviceModeStatus';
 import { buildI2cConfigRequest, isI2cConfigOperationComplete, parseI2cConfigStatus } from './i2cConfigControl';
 import { buildDeviceResetRequest, createOptimisticDeviceResetStatus, deviceResetOpForTarget, parseDeviceResetStatus, } from './deviceResetControl';
 import { buildLEDBrightnessPayload, parseLEDBrightnessStatus } from './ledBrightness';
 import { buildLEDWindReactiveConfigPayload, isLEDWindReactiveOperationComplete, parseLEDWindReactiveStatus, } from './ledWindReactive';
-import { buildOtaControlRequest, parseOtaControlStatus } from './otaControl';
+import { buildOtaControlRequest, isOtaControlSettled, parseOtaControlStatus } from './otaControl';
 import { buildStm32UpdateControlRequest, parseStm32UpdateControlStatus, } from './stm32UpdateControl';
 import { buildCardLogControlRequest, parseCardLogControlStatus } from './cardLogControl';
 import { buildCardLogSettingsRequest, parseCardLogSettingsStatus } from './cardLogSettings';
@@ -70,6 +71,17 @@ export const readWebBleDeviceInfo = async (getCharacteristic: GetWebBleCharacter
         }
     }
     return info;
+};
+export const readWebBleProductSerial = async (getCharacteristic: GetWebBleCharacteristic): Promise<string | null> => {
+    const characteristic = await getCharacteristic(SERVICE_UUIDS.DEVICE_INFORMATION, CHARACTERISTIC_UUIDS.SERIAL_NUMBER, false);
+    if (!characteristic)
+        return null;
+    try {
+        return parseProductSerial(parseString(await characteristic.readValue()));
+    }
+    catch {
+        return null;
+    }
 };
 export const readWebBleStm32FirmwareVersion = (getCharacteristic: GetWebBleCharacteristic): Promise<Stm32FirmwareVersionStatus | null> => readStatus({
     getCharacteristic,
@@ -188,7 +200,7 @@ export const writeWebBleOtaControl = async (getCharacteristic: GetWebBleCharacte
                 return null;
             }
         },
-        isDone: (latest) => latest.lastOp === op && latest.result !== 'queued' && latest.result !== 'busy',
+        isDone: (latest) => isOtaControlSettled(op, latest),
     });
 };
 export const readWebBleStm32UpdateControlStatus = (getCharacteristic: GetWebBleCharacteristic): Promise<Stm32UpdateControlStatus | null> => readStatus({
@@ -225,7 +237,7 @@ export const writeWebBleStm32UpdateControl = async (getCharacteristic: GetWebBle
                 return null;
             }
         },
-        isDone: (latest) => latest.lastOp === op && latest.result !== 'queued' && latest.result !== 'busy',
+        isDone: (latest) => isOtaControlSettled(op, latest),
     });
 };
 export const readWebBleDeviceResetStatus = (getCharacteristic: GetWebBleCharacteristic): Promise<DeviceResetStatus | null> => readStatus({

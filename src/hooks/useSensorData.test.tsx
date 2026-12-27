@@ -102,8 +102,6 @@ const renderSensorHookWithRenderCount = (dataSource: SensorDataSource, bleSensor
 };
 const createSample = (overrides: Partial<SensorData> = {}): SensorData => ({
     windSpeed: 1.23,
-    windSpeedA: null,
-    windSpeedB: null,
     windDirection: 42.1,
     temperature: 24.56,
     soundSpeed: 344.2,
@@ -426,14 +424,12 @@ describe('useSensorData', () => {
         expect(result.current.bufferRefs.soundSpeedBufferRef.current.getLatest()).toEqual([344.2, 350, 345.6]);
         expect(result.current.bufferRefs.timestampBufferRef.current.length).toBe(3);
     });
-    it('stores A/B direction wind speeds in aligned chart buffers', () => {
-        const firstSample = createSample({ windSpeedA: 0.5, windSpeedB: 1.1 });
-        const secondSample = createSample({ windSpeed: 2.5, windSpeedA: -0.25, windSpeedB: 2.49 });
+    it('keeps speed and time aligned without optional diagnostics', () => {
+        const firstSample = createSample({});
+        const secondSample = createSample({ windSpeed: 2.5 });
         const { result, rerender } = renderSensorHook('live', firstSample);
         rerender({ dataSource: 'live', bleSensorData: secondSample });
         expect(result.current.bufferRefs.windSpeedBufferRef.current.getLatest()).toEqual([1.23, 2.5]);
-        expect(result.current.bufferRefs.windSpeedABufferRef.current.getLatest()).toEqual([0.5, -0.25]);
-        expect(result.current.bufferRefs.windSpeedBBufferRef.current.getLatest()).toEqual([1.1, 2.49]);
         expect(result.current.bufferRefs.timestampBufferRef.current.length).toBe(2);
     });
     it('calculates 10 minute average wind speed from sample timestamps', () => {

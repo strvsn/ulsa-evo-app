@@ -12,6 +12,7 @@ import {
 } from './derived-metrics/derivedMetricPreferences';
 import { convertWindSpeed, type WindSpeedUnit } from '../utils/windSpeedConverter';
 import { recordPerfEvent } from '../utils/renderPerfDiagnostics';
+import { isZeroWindSpeed } from '../utils/windDirectionDisplay';
 import type { SensorBufferRefs, SensorValues } from '../types/sensor';
 import './derived-metrics/derivedMetricCards.css';
 
@@ -25,6 +26,7 @@ interface MetricsGridProps {
   headingSpeed: number | null;
   temperature: number | null;
   soundSpeed: number | null;
+  drawingPaused?: boolean;
   bufferRefs?: DerivedMetricBufferRefs;
   getPresentationValues?: () => SensorValues;
   subscribePresentationValues?: (listener: (values: SensorValues) => void) => () => void;
@@ -50,12 +52,13 @@ const writeLiveMetric = (
   if (!number || !unit) return;
 
   const hasValue = display.value !== null && Number.isFinite(display.value);
-  number.textContent = hasValue
+  const text = hasValue
     ? `${display.showPositiveSign && display.value! > 0 ? '+' : ''}${display.value!.toFixed(display.decimals)}`
     : '--';
+  if (number.textContent !== text) number.textContent = text;
   number.classList.toggle('metric-empty', !hasValue);
-  unit.textContent = display.unit;
-  unit.hidden = !hasValue;
+  if (unit.textContent !== display.unit) unit.textContent = display.unit;
+  if (unit.hidden === hasValue) unit.hidden = !hasValue;
 };
 
 /**
@@ -71,6 +74,7 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({
   temperature,
   soundSpeed,
   bufferRefs,
+  drawingPaused = false,
   getPresentationValues,
   subscribePresentationValues,
 }) => {
@@ -92,7 +96,7 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({
   };
 
   useEffect(() => {
-    if (!subscribePresentationValues) return undefined;
+    if (drawingPaused || !subscribePresentationValues) return undefined;
 
     const updateCards = (values: SensorValues) => {
       const root = rootRef.current;
@@ -106,8 +110,12 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({
           decimals: windSpeedDecimals,
         });
       }
-      if (!previous || !Object.is(previous.windDirection, values.windDirection)) {
-        writeLiveMetric(root, 'windDirection', { value: values.windDirection, unit: '°', decimals: 0 });
+      if (!previous || !Object.is(previous.windDirection, values.windDirection)
+        || isZeroWindSpeed(previous.windSpeed) !== isZeroWindSpeed(values.windSpeed)) {
+        writeLiveMetric(root, 'windDirection', {
+          value: isZeroWindSpeed(values.windSpeed) ? null : values.windDirection,
+          unit: '°', decimals: 0,
+        });
       }
       if (!previous || !Object.is(previous.headingSpeed, values.headingSpeed)) {
         writeLiveMetric(root, 'headingSpeed', {
@@ -137,10 +145,10 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({
 
     lastPresentedValuesRef.current = null;
     return subscribePresentationValues(updateCards);
-  }, [subscribePresentationValues, windSpeedUnit]);
+  }, [drawingPaused, subscribePresentationValues, windSpeedUnit]);
 
   useEffect(() => {
-    if (!referenceWindow || selectedMetricIds.length === 0) return undefined;
+    if (drawingPaused || !referenceWindow || selectedMetricIds.length === 0) return undefined;
     const refresh = () => {
       if (document.visibilityState !== 'hidden') setReferenceMetricsNowMs(Date.now());
     };
@@ -151,17 +159,17 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [referenceWindow, selectedMetricIds.length]);
+  }, [drawingPaused, referenceWindow, selectedMetricIds.length]);
 
-  const fallbackAverage = referenceWindow ? null : currentPresentation.windSpeedAverage10m;
-  const referenceMetrics = useMemo(() => {
-    if (!referenceWindow) return { average: fallbackAverage, observedMax: null };
-    return {
-      average: referenceWindow.getAverage(referenceMetricsNowMs),
-      observedMax: selectedMetricIds.includes('observedMaxWindSpeed10m')
-        ? referenceWindow.getObservedMax(referenceMetricsNowMs) : null,
-    };
-  }, [referenceWindow, referenceMetricsNowMs, fallbackAverage, selectedMetricIds]);
+  // A live sample can be newer than the last one-second expiry tick.
+  // Keep the expensive maximum scan on the timer, independent of the mean.
+  const liveAverage = currentPresentation.windSpeedAverage10m;
+  const average = useMemo(() => referenceWindow
+    ? referenceWindow.getAverage(Math.max(referenceMetricsNowMs, Date.now()))
+    : liveAverage, [referenceWindow, referenceMetricsNowMs, liveAverage]);
+  const observedMax = useMemo(() => referenceWindow && selectedMetricIds.includes('observedMaxWindSpeed10m')
+    ? referenceWindow.getObservedMax(Math.max(referenceMetricsNowMs, Date.now())) : null,
+  [referenceWindow, referenceMetricsNowMs, selectedMetricIds]);
 
   const windSpeedDecimals = windSpeedUnit === 'cm/s' ? 0 : 2;
   const derivedMetricCards: Record<DerivedMetricId, {
@@ -172,17 +180,17 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({
   }> = {
     windSpeedAverage10m: {
       label: '10分平均風速',
-      value: currentPresentation.windSpeed === null || referenceMetrics.average === null
+      value: currentPresentation.windSpeed === null || average === null
         ? null
-        : convertWindSpeed(referenceMetrics.average, windSpeedUnit),
+        : convertWindSpeed(average, windSpeedUnit),
       unit: windSpeedUnit,
       decimals: windSpeedDecimals,
     },
     observedMaxWindSpeed10m: {
       label: '10分観測最大風速',
-      value: currentPresentation.windSpeed === null || referenceMetrics.observedMax === null
+      value: currentPresentation.windSpeed === null || observedMax === null
         ? null
-        : convertWindSpeed(referenceMetrics.observedMax, windSpeedUnit),
+        : convertWindSpeed(observedMax, windSpeedUnit),
       unit: windSpeedUnit,
       decimals: windSpeedDecimals,
     },
@@ -202,7 +210,7 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({
         <MetricCard
           metricId="windDirection"
           label="風向"
-          value={currentPresentation.windDirection}
+          value={isZeroWindSpeed(currentPresentation.windSpeed) ? null : currentPresentation.windDirection}
           unit="°"
           className="wind-direction-card metric-card-primary"
           decimals={0}
@@ -238,6 +246,7 @@ const MetricsGrid: React.FC<MetricsGridProps> = ({
               key={id}
               metricId={id}
               label={metric.label}
+              detail={referenceWindow?.coverageLabel?.(Math.max(referenceMetricsNowMs, Date.now()))}
               value={metric.value}
               unit={metric.unit}
               className={`derived-metric-card metric-card-secondary derived-metric-${id} ${id === 'windSpeedAverage10m' ? 'wind-speed-average-card' : ''}`}

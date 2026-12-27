@@ -52,6 +52,12 @@ describe('OverviewPanel accessibility', () => {
     expect(screen.queryByText('Commit')).not.toBeInTheDocument();
   });
 
+  it('gives a single action for an unsupported browser after detection', () => {
+    render(<OverviewPanel {...baseProps} isSupported={false} error="BLE非対応"
+      platformInfo={{ platform: 'unknown', isSupported: false, adapterType: 'none' }} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('ChromeまたはEdge');
+  });
+
   it('marks unsupported and connection errors as alerts', () => {
     render(
       <OverviewPanel
@@ -63,9 +69,8 @@ describe('OverviewPanel accessibility', () => {
     );
 
     const alerts = screen.getAllByRole('alert');
-    expect(alerts).toHaveLength(2);
-    expect(alerts[0]).toHaveTextContent('このブラウザ/デバイスではBLEがサポートされていません');
-    expect(alerts[1]).toHaveTextContent('接続に失敗しました');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent('接続に失敗しました');
   });
 
   it('keeps adapter implementation labels out of the user overview', () => {

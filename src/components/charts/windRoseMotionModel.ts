@@ -1,6 +1,7 @@
 import { normalizeWindRoseSpeed, normalizeDegrees, shortestSignedAngularDistance } from './windRoseGaugeMath';
 
 export const WIND_ROSE_BAR_STEP_DEGREES = 3;
+export const WIND_ROSE_VISIBLE_ACTIVITY = 0.003;
 export const WIND_ROSE_BAR_COUNT = 360 / WIND_ROSE_BAR_STEP_DEGREES;
 
 export interface WindRoseMotionFrame {
@@ -385,6 +386,11 @@ export class WindRoseMotionModel {
       + SOURCE_SIGMA_VARIABILITY_DEGREES * this.variability;
     const sourcePeak = normalizeWindRoseSpeed(this.filteredSpeed) * SOURCE_PEAK_RATIO;
     const sourceAlpha = exponentialAlpha(deltaSeconds, SOURCE_RISE_TAU_SECONDS);
+    // All rays in this step share one of two decay rates.
+    const normalDecay = Math.exp(-deltaSeconds / normalTau);
+    const forwardDecay = motionStrength > 0
+      ? Math.exp(-deltaSeconds / (normalTau * (1 - motionStrength) + WAKE_FORWARD_TAU_SECONDS * motionStrength))
+      : normalDecay;
     let maximumDelta = 0;
 
     for (let index = 0; index < WIND_ROSE_BAR_COUNT; index += 1) {
@@ -395,10 +401,7 @@ export class WindRoseMotionModel {
       const binAngle = index * WIND_ROSE_BAR_STEP_DEGREES;
       const signedDistance = shortestSignedAngularDistance(this.filteredDirection, binAngle);
       const isForward = motionStrength > 0 && signedDistance * flowDirection > 0;
-      const tau = isForward
-        ? normalTau * (1 - motionStrength) + WAKE_FORWARD_TAU_SECONDS * motionStrength
-        : normalTau;
-      value *= Math.exp(-deltaSeconds / tau);
+      value *= isForward ? forwardDecay : normalDecay;
 
       let sourceTarget = sourcePeak * Math.exp(-0.5 * (signedDistance / sourceSigma) ** 2);
       if (isForward) sourceTarget *= 1 - SOURCE_FORWARD_SUPPRESSION * motionStrength;

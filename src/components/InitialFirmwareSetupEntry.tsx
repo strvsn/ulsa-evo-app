@@ -12,11 +12,13 @@ type BLEState = ReturnType<typeof useBLE>;
 type Props = {
   ble: BLEState;
   onPresent?: () => void;
+  onVisibilityChange?: (open: boolean) => void;
 };
 
 const noop = () => undefined;
 
 const areInitialFirmwareSetupPropsEqual = (previous: Props, next: Props): boolean => (
+  previous.onVisibilityChange === next.onVisibilityChange &&
   previous.onPresent === next.onPresent &&
   previous.ble.connectionState === next.ble.connectionState &&
   previous.ble.capabilitiesStatus === next.ble.capabilitiesStatus &&
@@ -37,10 +39,11 @@ const readHiddenPreference = (): boolean => {
   }
 };
 
-const InitialFirmwareSetupEntry = ({ ble, onPresent = noop }: Props) => {
+const InitialFirmwareSetupEntry = ({ ble, onVisibilityChange, onPresent = noop }: Props) => {
   const [visible, setVisible] = useState(() => !readHiddenPreference());
   const [defaultHidden, setDefaultHidden] = useState(readHiddenPreference);
   const [presentationKey, setPresentationKey] = useState(0);
+  useEffect(() => { onVisibilityChange?.(visible); }, [onVisibilityChange, visible]);
 
   useEffect(() => {
     const reopen = () => {
@@ -66,7 +69,14 @@ const InitialFirmwareSetupEntry = ({ ble, onPresent = noop }: Props) => {
 
   const dismiss = useCallback(() => {
     setVisible(false);
-  }, []);
+    if (ble.platformInfo?.adapterType === 'WebBluetooth' && ble.connectionState !== 'connected') {
+      window.requestAnimationFrame(() => {
+        const card = document.querySelector<HTMLElement>('.status-card');
+        const button = card?.shadowRoot?.querySelector<HTMLElement>('button');
+        (button ?? card)?.focus();
+      });
+    }
+  }, [ble.connectionState, ble.platformInfo?.adapterType]);
 
   return (
     <OtaPanel

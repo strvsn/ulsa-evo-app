@@ -27,14 +27,30 @@ describe('dashboard top card density', () => {
         expect(visualRefreshStyles).toMatch(/\.carousel-wrapper\.chart-slide-active \.carousel-nav\.prev\.control-button:active:not\(:disabled\)\s*\{[\s\S]*?transform:\s*none;/);
     });
     it('keeps the settings menu trigger frameless while preserving its hit target', () => {
-        expect(visualRefreshStyles).toMatch(/\.settings-menu-button,\s*\.flip-button,\s*\.card-log-button\s*\{[\s\S]*?width:\s*44px;[\s\S]*?height:\s*44px;/);
+        expect(visualRefreshStyles).toMatch(/\.settings-menu-button,\s*\.flip-button\s*\{[\s\S]*?width:\s*44px;[\s\S]*?height:\s*44px;/);
         expect(visualRefreshStyles).toMatch(/\.settings-menu-button\s*\{[\s\S]*?border:\s*0;[\s\S]*?background:\s*transparent;[\s\S]*?box-shadow:\s*none;[\s\S]*?backdrop-filter:\s*none;/);
         expect(visualRefreshStyles).toMatch(/\.settings-menu-button :is\(ion-icon, \.ulsa-icon\)\s*\{[\s\S]*?width:\s*28px;[\s\S]*?height:\s*28px;/);
         expect(visualRefreshStyles).toMatch(/\.dashboard-content\.light-theme \.settings-menu-button,[\s\S]*?border:\s*0;[\s\S]*?background:\s*transparent;[\s\S]*?box-shadow:\s*none;/);
     });
     it('keeps the BLE status card compact at phone widths', () => {
-        expect(visualRefreshStyles).toMatch(/@media \(max-width: 560px\)[\s\S]*?\.status-content\s*\{[\s\S]*?min-height:\s*56px;[\s\S]*?padding:\s*0\.55rem 0\.8rem;/);
+        const statusCardRule = visualRefreshStyles.match(/\.status-card\s*\{([^}]*)\}/)?.[1] ?? '';
+        const logCardRule = logRecordingStyles.match(/\.log-recording-card\s*\{([^}]*)\}/)?.[1] ?? '';
+        const badgeRule = visualRefreshStyles.match(/\.status-badge\s*\{([^}]*)\}/)?.[1] ?? '';
+        const logActionRule = logRecordingStyles.match(/\.log-recording-card-action\s*\{([^}]*)\}/)?.[1] ?? '';
+        expect(visualRefreshStyles).toMatch(/@media \(max-width: 560px\)[\s\S]*?ion-card-content\.status-content\s*\{[\s\S]*?min-height:\s*56px;[\s\S]*?padding:\s*0\.55rem 0\.8rem;/);
+        expect(visualRefreshStyles).toMatch(/ion-card-content\.status-content\s*\{[\s\S]*?padding:\s*0\.65rem 1rem;/);
         expect(visualRefreshStyles).toMatch(/\.status-badge\s*\{[\s\S]*?min-block-size:\s*var\(--control-visual-action, 40px\);[\s\S]*?border:\s*1px solid transparent;/);
+        expect(badgeRule).toContain('inline-size: max-content;');
+        expect(visualRefreshStyles).toContain('--dashboard-card-action-width: 4.5rem;');
+        expect(badgeRule).toContain('min-inline-size: var(--dashboard-card-action-width);');
+        expect(logActionRule).toContain('inline-size: max-content;');
+        expect(logActionRule).toContain('min-width: var(--dashboard-card-action-width);');
+        expect(badgeRule).toContain('justify-self: end;');
+        expect(statusCardRule).toContain('box-sizing: border-box;');
+        expect(statusCardRule).toContain('border: 1px solid var(--instrument-border);');
+        expect(logCardRule).toContain('border: 1px solid var(--instrument-border);');
+        expect(badgeRule).toContain('padding: 0 0.5rem;');
+        expect(badgeRule).not.toContain('6.5rem');
     });
     it('moves sensor status into the BLE card and equalizes top-card spacing', () => {
         expect(metricsGridSource).not.toContain('data-source-badge');
@@ -43,7 +59,6 @@ describe('dashboard top card density', () => {
         expect(visualRefreshStyles).toMatch(/--dashboard-card-gap:\s*0\.65rem;/);
         expect(visualRefreshStyles).toMatch(/\.status-card\s*\{[\s\S]*?margin:\s*0 auto var\(--dashboard-card-gap\);/);
         expect(logRecordingStyles).toMatch(/\.log-recording-card\s*\{[\s\S]*?margin:\s*0 auto var\(--dashboard-card-gap\);/);
-        expect(logRecordingStyles).toMatch(/@media \(max-width: 560px\)[\s\S]*?\.log-recording-card\s*\{[\s\S]*?margin-bottom:\s*var\(--dashboard-card-gap\);/);
         expect(visualRefreshStyles).toMatch(/\.carousel-wrapper\s*\{[\s\S]*?padding-top:\s*0;/);
         expect(visualRefreshStyles).toMatch(/\.carousel-pagination\s*\{[\s\S]*?position:\s*relative\s*!important;[\s\S]*?inset:\s*auto\s*!important;[\s\S]*?padding:\s*0\.35rem 0 0\.4rem;/);
     });

@@ -1,0 +1,130 @@
+.dashboard-shell > button.evo-update-button {
+  width: var(--dashboard-column-width);
+  margin: 0 auto 10px;
+  padding: 0 14px;
+  min-height: 44px;
+  flex: 0 0 auto;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  border-radius: 14px;
+  background: #e0f5f2;
+  color: #005a56;
+  border: 1px solid #8bbdb9;
+  font: 600 14px/1.45 system-ui, sans-serif;
+  text-align: start;
+  cursor: pointer;
+}
+.evo-update-button > svg:last-child { margin-inline-start: auto; }
+
+dialog.evo-update-dialog {
+  --ink: #112a37;
+  --muted: #405d6b;
+  --teal: #006e68;
+  --rule: #dce6e8;
+  box-sizing: border-box;
+  max-width: calc(100vw - 28px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  width: 420px;
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 36px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  margin: auto;
+  padding: 0;
+  background: #fff;
+  color: var(--ink);
+  border-radius: 22px;
+  border: 0;
+  box-shadow: 0 16px 58px #051c2940;
+  text-align: start;
+  font: 14px/1.6 system-ui, sans-serif;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.evo-update-dialog[open] { display: flex; flex-direction: column; }
+ion-app.app-manual-upside-down:not(.app-chart-fullscreen) dialog.evo-update-dialog { transform: rotate(180deg); }
+.evo-update-dialog::backdrop { background: rgb(10 30 38 / 48%); }
+.evo-update-dialog :is(header, h3, footer) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.evo-update-dialog :is(header, footer) { padding: 16px 20px; }
+.evo-update-dialog header {
+  text-wrap: balance;
+  background: #eef7f6;
+  border-bottom: 1px solid var(--rule);
+}
+.evo-update-dialog :is(h2, h3) {
+  margin: 0;
+  font-weight: 700;
+  line-height: 1.4;
+  font-size: 18px;
+  color: var(--ink);
+}
+.evo-update-dialog h3 { font-size: 15px; }
+.evo-update-dialog svg { flex-shrink: 0; color: var(--teal); }
+.evo-update-body {
+  overflow: auto;
+  padding: 0 20px;
+  overscroll-behavior: contain;
+  min-height: min(80px, 24vh);
+}
+.evo-update-body section { padding-block: 16px; }
+.evo-update-body section + section { border-top: 1px solid var(--rule); }
+.evo-update-body p { margin: 8px 0 0; color: var(--muted); }
+.evo-update-body ul {
+  margin: 12px 0;
+  list-style: none;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: #f3f7f8;
+}
+.evo-update-body li { padding: 10px 0; }
+.evo-update-body li + li { border-top: 1px solid var(--rule); }
+.evo-update-body li div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+}
+.evo-update-body li span {
+  padding: 2px 7px;
+  color: #005a56;
+  border-radius: 6px;
+  background: #dcefed;
+  font: 650 12px/1.5 system-ui, sans-serif;
+}
+.evo-update-body li p { font-size: 13px; }
+.evo-update-dialog footer { border-top: 1px solid var(--rule); padding-block: 10px; }
+.evo-update-dialog :is(button, a.app-update-notice-action) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 0;
+  color: white;
+  background: var(--teal);
+  margin-top: 14px;
+  font: 650 14px/1.45 system-ui, sans-serif;
+  cursor: pointer;
+  text-decoration: none;
+}
+dialog.evo-update-dialog footer button.control-button {
+  margin: 0;
+  color: var(--muted);
+  background: #f1f5f6;
+  border: 1px solid var(--rule);
+}
+.evo-update-dialog :is(button, a):focus-visible,
+.dashboard-shell > .evo-update-button:focus-visible { outline: 2px solid #16877f; outline-offset: 2px; }
+.evo-update-dialog :is(button, a):active,
+.dashboard-shell > .evo-update-button:active { opacity: 0.8; }
+@media (max-height: 430px) {
+  .evo-update-dialog :is(header, footer) { padding-block: 6px; }
+  .evo-update-dialog h2 { font-size: 16px; }
+  .evo-update-body section { padding-block: 10px; }
+}

@@ -4,7 +4,10 @@ import type { DemoFirmwareIdentityExpectation } from '../../hooks/ble/types';
 import type { BLEParseErrorStats, BLEPlatformInfo } from '../../services/ble';
 import type { BrowserLogPreparedArchive, BrowserLogStatus } from '../../services/browserLog';
 import type { PointerEventHandler } from 'react';
-export type SettingsCategory = 'overview' | 'appearance' | 'firmware' | 'time' | 'storage' | 'i2c' | 'sample' | 'info';
+import type { ShippingReportViewState } from '../../types/shippingReport';
+import type { NfcPanelProps } from './NfcPanel';
+import type { FirmwareUpdateNotices } from '../../services/updateNotices';
+export type SettingsCategory = 'overview' | 'appearance' | 'firmware' | 'time' | 'storage' | 'i2c' | 'sample' | 'info' | 'shipping' | 'nfc';
 export type BLESettingsDrawerEntryMode = 'animated' | 'settled' | 'interactive';
 export type BLESettingsDrawerPanelGestureHandlers = {
     onPointerDown: PointerEventHandler<HTMLElement>;
@@ -14,6 +17,13 @@ export type BLESettingsDrawerPanelGestureHandlers = {
     onLostPointerCapture: PointerEventHandler<HTMLElement>;
 };
 export interface BLESettingsDrawerProps {
+    initialCategory?: SettingsCategory;
+    onCategoryChange?: (category: SettingsCategory) => void;
+    firmwareNotices?: FirmwareUpdateNotices | null;
+    deferUpdates?: boolean;
+    nfc?: NfcPanelProps;
+    shippingReportState?: ShippingReportViewState;
+    onLoadShippingReport?: () => void;
     isOpen: boolean;
     entryMode?: BLESettingsDrawerEntryMode;
     isModalActive?: boolean;
@@ -55,6 +65,7 @@ export interface BLESettingsDrawerProps {
     cardLogSettingsStatus?: CardLogSettingsStatus | null;
     cardLogSettingsLastReadAt?: number | null;
     cardLogSettingsBusy?: boolean;
+    usbRate?: number;
     browserLogIntervalMs: number;
     browserLogStatus: BrowserLogStatus;
     browserLogExportBusy: boolean;
@@ -107,11 +118,10 @@ export interface BLESettingsDrawerProps {
     onRefreshStm32UpdateControlStatus?: () => Promise<void>;
     onWriteStm32UpdateControl?: (op: Stm32UpdateControlOp, binding?: Stm32UpdateControlSessionBinding) => Promise<Stm32UpdateControlStatus | null>;
     onRefreshCardStatus: () => void;
-    onRefreshCardLogDetailStatus?: () => void;
     onRefreshCardLogSettingsStatus?: () => void;
     onWriteCardLogSettings?: (request: CardLogSettingsWriteRequest) => void;
     onBrowserLogIntervalMsChange: (intervalMs: number) => boolean;
-    onPrepareBrowserLogExport: (scope?: string | string[]) => void;
+    onPrepareBrowserLogExport: (scope?: string | string[], includeInfo?: import('../../services/browserLog').BrowserLogExportPlan['includeInfo']) => void;
     onDeliverPreparedBrowserLogExport: () => void;
     onPrepareNextBrowserLogExport: () => void;
     onDiscardPreparedBrowserLogExport: () => void;

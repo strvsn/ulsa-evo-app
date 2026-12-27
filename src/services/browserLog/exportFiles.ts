@@ -1,5 +1,5 @@
 import { strToU8, Zip, ZipDeflate } from 'fflate';
-import { formatBrowserLogFilenameTimestamp } from './csv';
+import { BROWSER_LOG_CSV_HEADER, formatBrowserLogFilenameTimestamp } from './csv';
 import { listAllBrowserLogSegments, streamBrowserLogChunks } from './store';
 import { BROWSER_LOG_MAX_STORED_BYTES, BrowserLogStorageError } from './policy';
 import { isNativeMacLogSaveAvailable, saveNativeMacLogArchive } from '../nativeLogArchive';
@@ -133,12 +133,39 @@ const addStoredSegmentEntry = async (
   let streamedChunks = 0;
   let streamedBytes = 0;
   let expectedChunkIndex = 0;
+  let rows = 0;
+  let lastTimestamp: number | undefined;
+  // Legacy segments predate row timestamps and may have a different CSV layout.
+  const checkRows = segment.firstRowAt !== undefined || segment.lastRowAt !== undefined;
+  const damaged = (): never => {
+    throw new Error(`保存済みログ ${segment.filename} の記録内容を確認できないため、ZIP作成を中止しました。`);
+  };
 
   await streamBrowserLogChunks(segment.id, (chunk) => {
     if (chunk.chunkIndex !== expectedChunkIndex) {
       throw new Error(
         `保存済みログ ${segment.filename} のchunk番号が連続していないため、ZIP作成を中止しました。`,
       );
+    }
+    if (chunk.segmentId !== segment.id || chunk.sessionId !== segment.sessionId || typeof chunk.text !== 'string') {
+      damaged();
+    }
+    if (checkRows) {
+      if (chunk.id !== `${segment.id}-${chunk.chunkIndex}`) damaged();
+      if (streamedChunks === 0 && !chunk.text.startsWith(BROWSER_LOG_CSV_HEADER)) damaged();
+      if (!chunk.text.endsWith('\r\n')) damaged();
+      // The writer flushes complete rows. Check one chunk at a time without
+      // requiring a monotonic wall clock (device time can be corrected).
+      const start = streamedChunks === 0 ? BROWSER_LOG_CSV_HEADER.length : 0;
+      for (let offset = start; offset < chunk.text.length;) {
+        const end = chunk.text.indexOf('\r\n', offset);
+        const fields = chunk.text.slice(offset, end).split(',');
+        if (fields.length !== 14 || !/^-?\d+$/.test(fields[1])) damaged();
+        lastTimestamp = Number(fields[1]);
+        if (!rows && segment.firstRowAt !== undefined && lastTimestamp !== Math.trunc(segment.firstRowAt)) damaged();
+        rows++;
+        offset = end + 2;
+      }
     }
     const bytes = strToU8(chunk.text);
     entry.push(bytes, false);
@@ -153,6 +180,8 @@ const addStoredSegmentEntry = async (
       `保存済みログ ${segment.filename} のchunk整合性を確認できないため、ZIP作成を中止しました。`,
     );
   }
+  if (checkRows && (rows !== segment.rowCount ||
+    (segment.lastRowAt !== undefined && lastTimestamp !== Math.trunc(segment.lastRowAt)))) damaged();
   entry.push(new Uint8Array(0), true);
   checkError();
 };
@@ -230,7 +259,7 @@ export const createStoredBrowserLogArchive = async (
   sessionId: BrowserLogExportScope = null,
   createdAt: number = Date.now(),
   batchIndex: number = 0,
-  existingPlan: BrowserLogExportPlan | null = null,
+  existingPlan: BrowserLogExportPlan | null = null, includeInfo: BrowserLogExportPlan['includeInfo'] = false,
 ): Promise<BrowserLogPreparedArchive> => {
   const allSegments = await listAllBrowserLogSegments();
   const selectedSessionIds = Array.isArray(sessionId) ? new Set(sessionId) : null;
@@ -243,7 +272,10 @@ export const createStoredBrowserLogArchive = async (
   if (!existingPlan && segments.length === 0) {
     throw new Error('書き出せるアプリ内ログがありません。');
   }
-  const plan = existingPlan ?? createExportPlan(segments);
+  const plan = existingPlan ?? { ...createExportPlan(segments), includeInfo };
+  const note = plan.includeInfo && typeof plan.includeInfo === 'object' ? plan.includeInfo : null;
+  if (note && (typeof sessionId !== 'string' || plan.batches.some(batch => batch.some(s => s.sessionId !== sessionId)) ||
+    note.title.length > 64 || note.memo.length > 500)) throw new Error('記録名とメモは1件ずつ確認してください。');
   if (!Number.isInteger(batchIndex) || batchIndex < 0 || batchIndex >= plan.batches.length) {
     throw new Error('指定されたZIP分割番号が保存済みログの範囲外です。');
   }
@@ -254,14 +286,26 @@ export const createStoredBrowserLogArchive = async (
     : null;
 
   const file = await createArchiveFile(async (archive, usedNames, checkError) => {
+    const files = [];
     for (const segment of selectedSegments) {
+      const filename = createUniqueEntryName(segment.filename, usedNames);
+      if (plan.includeInfo) files.push({
+        filename, rows: segment.rowCount, intervalMs: segment.intervalMs ?? null,
+        finish: segment.finish ?? null, stopped: segment.stopped, detectedAt: segment.detectedAt,
+        firstRowAt: segment.firstRowAt, lastRowAt: segment.lastRowAt,
+      });
       await addStoredSegmentEntry(
         archive,
         segment,
-        createUniqueEntryName(segment.filename, usedNames),
+        filename,
         checkError,
       );
     }
+    if (plan.includeInfo) addTextEntry(archive, 'session.json', JSON.stringify({
+      version: 1, speedUnit: 'm/s', directionReference: 'device', time: 'epoch_ms / ISO 8601 with offset',
+      part: batchIndex + 1, parts: plan.batches.length, files,
+      ...(note ? { title: note.title, memo: note.memo } : {}),
+    }, null, 2), checkError);
   }, createdAt, partLabel);
 
   return {

@@ -1,8 +1,6 @@
 /* レスポンシブCSS変数 */
 :root {
   --gauge-size: clamp(260px, 80vw, 400px);
-  --swiper-padding: clamp(0.5rem, 3vw, 3rem);
-  --section-margin: clamp(0.75rem, 4vw, 4rem);
   --chart-height: clamp(280px, 50vh, 400px);
   --swiper-min-height: auto;
 }
@@ -12,6 +10,11 @@
   --dashboard-safe-bottom: var(--app-safe-area-bottom, env(safe-area-inset-bottom, 0px));
   --dashboard-safe-left: var(--app-safe-area-left, env(safe-area-inset-left, 0px));
   --dashboard-safe-right: var(--app-safe-area-right, env(safe-area-inset-right, 0px));
+  /* The header, cards and carousel use the same width and clear both safe areas. */
+  --dashboard-page-padding: clamp(1rem, 4vw, 2rem);
+  --dashboard-frame-width: min(100%, 1180px);
+  --dashboard-gutter: max(var(--dashboard-page-padding), var(--dashboard-safe-left), var(--dashboard-safe-right));
+  --dashboard-column-width: calc(var(--dashboard-frame-width) - 2 * var(--dashboard-gutter));
   --padding-top: 0;
   --padding-bottom: 0;
   --padding-start: 0;
@@ -27,6 +30,12 @@
   padding: 0;
   top: 0;
   left: 0;
+}
+
+@media (max-width: 560px) {
+  .dashboard-content {
+    --dashboard-page-padding: 1rem;
+  }
 }
 
 .dashboard-content::part(background),
@@ -68,6 +77,14 @@
 .dashboard-shell > .metrics-fixed,
 .dashboard-shell > .status-card {
   flex: 0 0 auto;
+}
+
+.dashboard-update-notices {
+  box-sizing: border-box;
+  display: grid;
+  gap: 0.5rem;
+  width: var(--dashboard-column-width);
+  margin: 0 auto;
 }
 
 /* ライトテーマの文字色を反転 */
@@ -186,18 +203,14 @@
   align-items: center;
   min-height: calc(var(--dashboard-safe-top) + 64px);
   box-sizing: border-box;
-  padding:
-    calc(var(--dashboard-safe-top) + 0.75rem)
-    calc(var(--dashboard-safe-right) + 1rem)
-    0.4rem
-    calc(var(--dashboard-safe-left) + 1rem);
+  width: var(--dashboard-column-width);
+  margin: 0 auto;
   position: relative;
 }
 
-/* 設定/画面反転/カードログボタン */
+/* 設定・画面反転ボタン */
 .settings-menu-button,
-.flip-button,
-.card-log-button {
+.flip-button {
   position: absolute;
   top: calc(var(--dashboard-safe-top) + 0.75rem);
   transform: none;
@@ -217,34 +230,23 @@
 }
 
 .settings-menu-button {
-  left: calc(var(--dashboard-safe-left) + 1rem);
+  left: 0;
 }
 
 .flip-button {
-  right: calc(var(--dashboard-safe-right) + 1rem);
-}
-
-.card-log-button {
-  right: calc(var(--dashboard-safe-right) + 1rem);
+  right: 0;
 }
 
 .settings-menu-button ion-icon,
-.flip-button ion-icon,
-.card-log-button ion-icon {
+.flip-button ion-icon {
   font-size: 20px;
   color: rgba(255, 255, 255, 0.8);
 }
 
 .settings-menu-button:active,
-.flip-button:active,
-.card-log-button:active {
+.flip-button:active {
   background: rgba(255, 255, 255, 0.3);
   transform: scale(0.9);
-}
-
-.card-log-button.active {
-  background: rgba(34, 197, 94, 0.28);
-  border-color: rgba(134, 239, 172, 0.55);
 }
 
 .flip-button.active {
@@ -252,38 +254,21 @@
   border-color: rgba(147, 197, 253, 0.55);
 }
 
-.card-log-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.38;
-}
-
-.card-log-button:disabled:active {
-  transform: none;
-}
-
-/* ライトテーマ: 反転/カードログボタン */
+/* ライトテーマのヘッダーボタン */
 .dashboard-content.light-theme .settings-menu-button,
-.dashboard-content.light-theme .flip-button,
-.dashboard-content.light-theme .card-log-button {
+.dashboard-content.light-theme .flip-button {
   background: rgba(0, 0, 0, 0.08);
   border: 1px solid rgba(0, 0, 0, 0.15);
 }
 
 .dashboard-content.light-theme .settings-menu-button ion-icon,
-.dashboard-content.light-theme .flip-button ion-icon,
-.dashboard-content.light-theme .card-log-button ion-icon {
+.dashboard-content.light-theme .flip-button ion-icon {
   color: rgba(0, 0, 0, 0.6);
 }
 
 .dashboard-content.light-theme .settings-menu-button:active,
-.dashboard-content.light-theme .flip-button:active,
-.dashboard-content.light-theme .card-log-button:active {
+.dashboard-content.light-theme .flip-button:active {
   background: rgba(0, 0, 0, 0.15);
-}
-
-.dashboard-content.light-theme .card-log-button.active {
-  background: rgba(34, 197, 94, 0.22);
-  border-color: rgba(22, 163, 74, 0.4);
 }
 
 .dashboard-content.light-theme .flip-button.active {
@@ -323,4 +308,44 @@
   top: calc(var(--app-safe-area-top, env(safe-area-inset-top, 0px)) + 10px);
   right: calc(var(--app-safe-area-right, env(safe-area-inset-right, 0px)) + 10px);
   z-index: 10000;
+}
+
+.link-notice {
+  flex: none;
+  box-sizing: border-box;
+  width: var(--dashboard-column-width);
+  margin: 0 auto 0.5rem;
+  padding: 0 0.875rem;
+  border-radius: 12px;
+  color: var(--text-color);
+  background: rgba(127, 127, 127, 0.14);
+  font-size: 0.925rem;
+  line-height: 1.55;
+}
+.link-message {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+}
+.link-message span { flex: 1; }
+.link-notice summary { cursor: pointer; padding-block: 0.7rem; font-weight: 600; }
+.link-notice ol { margin: 0; padding: 0 0 0.75rem; max-height: 12rem; overflow: auto; list-style: none; }
+.link-notice li { padding-block: 0.25rem; }
+.link-notice time { font-variant-numeric: tabular-nums; }
+.link-notice small { display: block; overflow-wrap: anywhere; }
+
+.gauge-control-bar:not(.single) {
+  container: wind-controls / inline-size;
+}
+
+@container wind-controls (max-width: 375px) {
+  .gauge-control-button:not(.slide-image-share-action) {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    align-content: center;
+    padding: 2px 4px;
+    gap: 1px;
+    line-height: 1.2;
+  }
 }

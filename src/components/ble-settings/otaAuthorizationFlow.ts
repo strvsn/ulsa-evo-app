@@ -22,7 +22,7 @@ export type OtaAuthorizationResolution =
 export const confirmLegacyOtaMigration = (
   status: OtaControlStatus,
   message: string
-): boolean => status.protocolVersion >= 3 || window.confirm(message) !== false;
+): boolean => status.protocolVersion === 3 || (status.protocolVersion === 2 && window.confirm(message) === true);
 
 export const resolveOtaAuthorization = async ({
   initialStatus,
@@ -66,6 +66,11 @@ export const resolveOtaAuthorization = async ({
       status,
       error: status ? describeResult(status.result) : '更新用Wi-Fi情報を作成できませんでした',
     };
+  }
+  // v3 grants are exposed while prepared, before activatePortal. Active
+  // recovery sessions are separate from the BLE prepare/authorize flow.
+  if (status.protocolVersion === 3 && !status.recoveryPortal && !isPhysicalAuthorizationGranted(status)) {
+    return { status, error: '本体ボタンでの許可を確認できません。更新の準備からやり直してください。' };
   }
   return { status, error: null };
 };

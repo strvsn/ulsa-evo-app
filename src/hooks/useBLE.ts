@@ -1,8 +1,11 @@
+import { normalizeBleUserMessage } from '../utils/normalizeBleUserMessage';
+import { useNotificationHealth } from './ble/useNotificationHealth';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { type IBLEAdapter, type BLEPlatformInfo, type BLEParseErrorStats, } from '../services/ble';
 import type { SensorData, DeviceInfo, CardStatus, CardLogControlStatus, CardLogDetailStatus, CardLogSettingsStatus, CardLogSettingsWriteRequest, DeviceModeStatus, I2cConfigStatus, I2cConfigWriteRequest, RtcTimeStatus, Stm32FirmwareVersionStatus, SampleMetadataStatus, DeviceHealthStatus, BLECapabilitiesStatus, LEDBrightnessStatus } from '../types/ble';
-import { DEVICE_HEALTH_REFRESH_MS, DEVICE_MODE_REFRESH_MS, EMPTY_PARSE_ERROR_STATS, EMPTY_RTC_TIME_STATUS, CARD_LOG_DETAIL_REFRESH_MS, CARD_STATUS_REFRESH_MS, } from './ble/constants';
-import type { BLEConnectionState, BLEDataState, BLEDeviceInfo, DisplaySampleListener, SensorDisplayUpdate, SensorFieldReceivedAt, TimelineSampleListener, UseBLEOptions, UseBLEReturn } from './ble/types';
+import { DEVICE_MODE_REFRESH_MS, EMPTY_PARSE_ERROR_STATS, EMPTY_RTC_TIME_STATUS, CARD_STATUS_REFRESH_MS, } from './ble/constants';
+import type { BLEConnectionState, BLEDataState, BLEDeviceInfo, SensorFieldReceivedAt, UseBLEOptions, UseBLEReturn } from './ble/types';
+import { useBLESampleStreams, useDiagnosticPolling, useMeasurementDiagnostics } from './ble/useBLESampleStreams';
 import { useBLEConnectionLifecycle } from './ble/useBLEConnectionLifecycle';
 import { useBLEDeviceResetControl } from './ble/useBLEDeviceResetControl';
 import { useBLEInitialization } from './ble/useBLEInitialization';
@@ -14,7 +17,9 @@ import { useBLEStatusUpdaters } from './ble/useBLEStatusUpdaters';
 import { useBLEStm32UpdateControl } from './ble/useBLEStm32UpdateControl';
 import { useBLEInstalledDemoVerification } from './ble/useBLEInstalledDemoVerification';
 import { useBLECardLogRuntimeSync } from './ble/useBLECardLogRuntimeSync';
+import { cardLogOperationFailure } from '../services/ble/cardLogControl';
 import { useBLEFirmwareInfoRefresh } from './ble/useBLEFirmwareInfoRefresh';
+import { useBLEShippingReport, useShippingReportActions } from './ble/useBLEShippingReport';
 export type { BLEPlatformInfo } from '../services/ble';
 export type { BLEConnectionState, BLEDataState, BLEDeviceInfo, UseBLEOptions, UseBLEReturn } from './ble/types';
 export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
@@ -64,43 +69,17 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
     const [isSupported, setIsSupported] = useState<boolean>(false);
     const [platformInfo, setPlatformInfo] = useState<BLEPlatformInfo | null>(null);
     const adapterRef = useRef<IBLEAdapter | null>(null);
-    const latestDisplaySampleRef = useRef<SensorDisplayUpdate | null>(null);
-    const displaySampleListenersRef = useRef(new Set<DisplaySampleListener>());
-    const subscribeDisplaySamples = useCallback((listener: DisplaySampleListener) => {
-        displaySampleListenersRef.current.add(listener);
-        if (latestDisplaySampleRef.current)
-            listener(latestDisplaySampleRef.current);
-        return () => displaySampleListenersRef.current.delete(listener);
-    }, []);
-    const publishDisplaySample = useCallback((update: SensorDisplayUpdate) => {
-        latestDisplaySampleRef.current = update;
-        displaySampleListenersRef.current.forEach((listener) => listener(update));
-    }, []);
-    const timelineSampleListenersRef = useRef(new Set<TimelineSampleListener>());
-    const subscribeTimelineSamples = useCallback((listener: TimelineSampleListener) => {
-        timelineSampleListenersRef.current.add(listener);
-        return () => timelineSampleListenersRef.current.delete(listener);
-    }, []);
-    const publishTimelineSample = useCallback((sample: SensorData) => {
-        timelineSampleListenersRef.current.forEach((listener) => {
-            try {
-                listener(sample);
-            }
-            catch (listenerError) {
-                console.error('timeline sample listener failed:', listenerError);
-            }
-        });
-    }, []);
+    const { subscribeDisplaySamples, publishDisplaySample, clearDisplaySample, subscribeTimelineSamples, publishTimelineSample, } = useBLESampleStreams();
     const isInitializedRef = useRef<boolean>(false);
     const lastSensorDataAtRef = useRef<number | null>(null);
-    const deviceModeRefreshInFlightRef = useRef<boolean>(false);
+    const deviceModeRefreshInFlightRef = useRef<number | null>(null);
     const rtcRefreshInFlightRef = useRef<boolean>(false);
     const cardStatusRefreshInFlightRef = useRef<boolean>(false);
     const cardLogControlOperationInFlightRef = useRef<boolean>(false);
     const cardLogSettingsOperationInFlightRef = useRef<boolean>(false);
     const sampleMetadataRefreshInFlightRef = useRef<boolean>(false);
-    const deviceHealthRefreshInFlightRef = useRef<boolean>(false);
-    const capabilitiesRefreshInFlightRef = useRef<boolean>(false);
+    const deviceHealthRefreshInFlightRef = useRef<number | null>(null);
+    const capabilitiesRefreshInFlightRef = useRef<number | null>(null);
     const i2cConfigOperationInFlightRef = useRef<boolean>(false);
     const { updateCapabilitiesStatus, updateDeviceHealthStatus, updateI2cConfigStatus, updateLedBrightnessStatus, updateSampleMetadataStatus, updateCardLogControlStatus, updateCardLogDetailStatus, updateCardLogSettingsStatus, updateCardStatus, updateStm32FirmwareVersion, } = useBLEStatusUpdaters({
         setCapabilitiesStatus,
@@ -144,7 +123,14 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
     const clearError = useCallback(() => {
         setError(null);
     }, []);
-    const { connectionSessionRef, cancelScan, connectToDevice, disconnect, handleDeviceModeStatus, identifyDevice, readRtcTimezoneFromAdapter, readCardLogControlFromAdapter, scanAndConnect, setSensorNotificationsPaused, } = useBLEConnectionLifecycle({
+    const recoveryBlocked = Boolean(otaControlBusy || stm32UpdateControlBusy || deviceResetBusy || i2cConfigBusy ||
+        otaControlStatus?.portalActive || otaControlStatus?.updating ||
+        stm32UpdateControlStatus?.portalActive || stm32UpdateControlStatus?.updating ||
+        deviceResetStatus?.esp32ResetPending || deviceResetStatus?.esp32Rebooting ||
+        deviceResetStatus?.stm32ResetPending || deviceResetStatus?.stm32Resetting);
+    const { monitoring, connectionSessionRef, cancelScan, recoveryNotice, recoveryAttempt, recoveryPending, cancelRecovery, connectToDevice, connectToRoutingId, cancelNfcRouting, disconnect, handleDeviceModeStatus, identifyDevice, readRtcTimezoneFromAdapter, readCardLogControlFromAdapter, scanAndConnect, setSensorNotificationsPaused, } = useBLEConnectionLifecycle({
+        recoveryBlocked: recoveryBlocked || Boolean(deviceModeStatus &&
+            ['wifiPortal', 'bootloader', 'stm32Update'].includes(deviceModeStatus.mode)),
         adapterRef,
         connectionState,
         platformInfo,
@@ -193,6 +179,7 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
         setError,
         publishTimelineSample,
         publishDisplaySample,
+        clearDisplaySample,
         updateCardStatus,
         updateCardLogControlStatus,
         updateStm32FirmwareVersion,
@@ -204,16 +191,28 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
         updateCardLogSettingsStatus,
         updateI2cConfigStatus,
     });
+    useMeasurementDiagnostics(connectionSessionRef, connectionState, dataState, lastSensorDataAtRef);
     const verifyInstalledDemo = useBLEInstalledDemoVerification({
         adapterRef,
         platformInfo,
         connectToDevice,
+        disconnect,
         setDeviceInfo,
     });
     const { refreshStm32FirmwareVersion, refreshFirmwareVersions, firmwareInfoBusy, firmwareInfoError } = useBLEFirmwareInfoRefresh({
         adapterRef, connectionState, connectionSessionRef, setDeviceInfo,
         updateStm32FirmwareVersion, setStm32FirmwareVersionLastReadAt,
     });
+    const { shippingReportState, loadShippingReport, invalidateShippingReport } = useBLEShippingReport({
+        adapterRef, connectionSessionRef, connectionState, deviceModeStatus,
+    });
+    const linkStatus = useNotificationHealth({
+        ...monitoring, adapterRef, session: connectionSessionRef, generation: connectionSessionRef.current,
+        resume: setSensorNotificationsPaused,
+        connected: connectionState === 'connected', blocked: recoveryBlocked || shippingReportState.status === 'loading' ||
+            Boolean(deviceModeStatus && !['i2cMeasure', 'uartMeasure', 'unknown'].includes(deviceModeStatus.mode)),
+    });
+    const reportActions = useShippingReportActions({ invalidateShippingReport, resetDevice, writeOtaControl, writeStm32UpdateControl });
     const refreshSampleMetadataStatus = useCallback(async () => {
         const adapter = adapterRef.current;
         if (!adapter || connectionState !== 'connected' || sampleMetadataRefreshInFlightRef.current) {
@@ -236,24 +235,30 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
     }, [connectionState, updateSampleMetadataStatus]);
     const refreshDeviceHealthStatus = useCallback(async () => {
         const adapter = adapterRef.current;
-        if (!adapter || connectionState !== 'connected' || deviceHealthRefreshInFlightRef.current) {
+        if (!adapter || connectionState !== 'connected' || deviceHealthRefreshInFlightRef.current === connectionSessionRef.current) {
             return;
         }
-        deviceHealthRefreshInFlightRef.current = true;
+        const session = connectionSessionRef.current;
+        deviceHealthRefreshInFlightRef.current = session;
         try {
             const status = await adapter.getDeviceHealthStatus();
+            if (connectionSessionRef.current !== session)
+                return;
             updateDeviceHealthStatus(status);
             setDeviceHealthLastReadAt(Date.now());
         }
         catch (err) {
+            if (connectionSessionRef.current !== session)
+                return;
             console.error('Device Health取得エラー:', err);
             updateDeviceHealthStatus(null);
             setDeviceHealthLastReadAt(Date.now());
         }
         finally {
-            deviceHealthRefreshInFlightRef.current = false;
+            if (deviceHealthRefreshInFlightRef.current === session)
+                deviceHealthRefreshInFlightRef.current = null;
         }
-    }, [connectionState, updateDeviceHealthStatus]);
+    }, [connectionSessionRef, connectionState, updateDeviceHealthStatus]);
     const { syncTime, setRtcTimezone, refreshRtcTime } = useBLERtcControl({
         adapterRef,
         connectionState,
@@ -266,24 +271,29 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
     });
     const refreshCapabilitiesStatus = useCallback(async () => {
         const adapter = adapterRef.current;
-        if (!adapter || connectionState !== 'connected' || capabilitiesRefreshInFlightRef.current) {
+        if (!adapter || connectionState !== 'connected' || capabilitiesRefreshInFlightRef.current === connectionSessionRef.current)
             return;
-        }
-        capabilitiesRefreshInFlightRef.current = true;
+        const session = connectionSessionRef.current;
+        capabilitiesRefreshInFlightRef.current = session;
         try {
             const status = await adapter.getCapabilitiesStatus();
+            if (connectionSessionRef.current !== session)
+                return;
             updateCapabilitiesStatus(status);
             setCapabilitiesLastReadAt(Date.now());
         }
         catch (err) {
+            if (connectionSessionRef.current !== session)
+                return;
             console.error('Capabilities取得エラー:', err);
             updateCapabilitiesStatus(null);
             setCapabilitiesLastReadAt(Date.now());
         }
         finally {
-            capabilitiesRefreshInFlightRef.current = false;
+            if (capabilitiesRefreshInFlightRef.current === session)
+                capabilitiesRefreshInFlightRef.current = null;
         }
-    }, [connectionState, updateCapabilitiesStatus]);
+    }, [connectionSessionRef, connectionState, updateCapabilitiesStatus]);
     const { refreshCardLogDetailStatus, refreshCardLogSettingsStatus } = useBLECardLogRuntimeSync({
         adapterRef,
         connectionState,
@@ -293,22 +303,7 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
         updateCardLogSettingsStatus,
         setCardLogSettingsLastReadAt,
     });
-    useEffect(() => {
-        if (connectionState !== 'connected' || !diagnosticsActive) {
-            return;
-        }
-        void refreshSampleMetadataStatus();
-        void refreshDeviceHealthStatus();
-        void refreshCardLogDetailStatus();
-        void refreshCardLogSettingsStatus();
-        const interval = setInterval(() => {
-            void refreshSampleMetadataStatus();
-            void refreshDeviceHealthStatus();
-            void refreshCardLogDetailStatus();
-            void refreshCardLogSettingsStatus();
-        }, Math.max(DEVICE_HEALTH_REFRESH_MS, CARD_LOG_DETAIL_REFRESH_MS));
-        return () => clearInterval(interval);
-    }, [connectionState, diagnosticsActive, refreshDeviceHealthStatus, refreshSampleMetadataStatus, refreshCardLogDetailStatus, refreshCardLogSettingsStatus]);
+    useDiagnosticPolling(connectionState, diagnosticsActive, refreshSampleMetadataStatus, refreshDeviceHealthStatus, refreshCardLogDetailStatus, refreshCardLogSettingsStatus, options.diagnosticPage);
     const refreshCardStatus = useCallback(async () => {
         const adapter = adapterRef.current;
         if (!adapter || connectionState !== 'connected' || cardStatusRefreshInFlightRef.current) {
@@ -363,12 +358,15 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
     }, [connectionState, refreshCardStatus]);
     const refreshDeviceModeStatus = useCallback(async () => {
         const adapter = adapterRef.current;
-        if (!adapter || connectionState !== 'connected' || deviceModeRefreshInFlightRef.current) {
+        if (!adapter || connectionState !== 'connected' || deviceModeRefreshInFlightRef.current === connectionSessionRef.current) {
             return;
         }
-        deviceModeRefreshInFlightRef.current = true;
+        const session = connectionSessionRef.current;
+        deviceModeRefreshInFlightRef.current = session;
         try {
             const modeStatus = await adapter.getDeviceModeStatus();
+            if (connectionSessionRef.current !== session)
+                return;
             if (modeStatus) {
                 handleDeviceModeStatus(modeStatus);
             }
@@ -377,15 +375,18 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
             }
         }
         catch (err) {
+            if (connectionSessionRef.current !== session)
+                return;
             console.error('ESP32モード取得エラー:', err);
             if (!deviceModeStatus && !deviceModeNotifyActive) {
                 setDeviceModeSupported(false);
             }
         }
         finally {
-            deviceModeRefreshInFlightRef.current = false;
+            if (deviceModeRefreshInFlightRef.current === session)
+                deviceModeRefreshInFlightRef.current = null;
         }
-    }, [connectionState, deviceModeNotifyActive, deviceModeStatus, handleDeviceModeStatus]);
+    }, [connectionSessionRef, connectionState, deviceModeNotifyActive, deviceModeStatus, handleDeviceModeStatus]);
     useEffect(() => {
         if (connectionState !== 'connected' || deviceModeNotifyActive) {
             return;
@@ -395,7 +396,14 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
         }, DEVICE_MODE_REFRESH_MS);
         return () => clearInterval(interval);
     }, [connectionState, deviceModeNotifyActive, refreshDeviceModeStatus]);
+    const cardSession = connectionSessionRef.current;
     const setCardLogging = useCallback(async (enabled: boolean) => {
+        const requireCurrent = () => {
+            if (cardSession !== connectionSessionRef.current) {
+                throw new Error('接続が変わったためカード操作の結果を確認できません。再接続後に「カードを更新」で確認してください。');
+            }
+        };
+        requireCurrent();
         const adapter = adapterRef.current;
         if (!adapter || connectionState !== 'connected') {
             setError('デバイスが接続されていません');
@@ -409,27 +417,29 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
             setError(null);
             setCardLogControlBusy(true);
             const status = await adapter.setCardLogging(enabled);
+            requireCurrent();
             updateCardLogControlStatus(status);
             setCardLogControlSupported(status !== null);
-            const operationFailure = !status
-                ? 'カードログ制御ステータスを取得できませんでした。ESP32 firmwareのカードログ Control Characteristicを確認してください'
-                : status.result === 'wrongMode'
-                    ? 'カードログを開始するには本体をI2C計測モードに戻してください。'
-                    : status.result !== 'ok' ? `カードログ操作が完了しませんでした: ${status.result}` : null;
             const card = await adapter.getCardStatus();
+            requireCurrent();
             updateCardStatus(card);
             setCardStatusLastReadAt(Date.now());
-            await readCardLogControlFromAdapter(adapter);
+            const control = await readCardLogControlFromAdapter(adapter);
+            requireCurrent();
             const detail = await adapter.getCardLogDetailStatus();
+            requireCurrent();
             updateCardLogDetailStatus(detail);
             setCardLogDetailLastReadAt(Date.now());
             const settings = await adapter.getCardLogSettingsStatus();
+            requireCurrent();
             updateCardLogSettingsStatus(settings);
             setCardLogSettingsLastReadAt(Date.now());
+            const operationFailure = cardLogOperationFailure(enabled, status, control, detail);
             if (operationFailure)
                 throw new Error(operationFailure);
         }
         catch (err) {
+            requireCurrent();
             console.error('カードログ操作エラー:', err);
             setError(err instanceof Error ? err.message : 'カードログ操作に失敗しました');
             throw err;
@@ -438,7 +448,7 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
             setCardLogControlBusy(false);
             cardLogControlOperationInFlightRef.current = false;
         }
-    }, [connectionState, readCardLogControlFromAdapter, updateCardLogControlStatus, updateCardLogDetailStatus, updateCardLogSettingsStatus, updateCardStatus]);
+    }, [cardSession, connectionSessionRef, connectionState, readCardLogControlFromAdapter, updateCardLogControlStatus, updateCardLogDetailStatus, updateCardLogSettingsStatus, updateCardStatus]);
     const writeCardLogSettings = useCallback(async (request: CardLogSettingsWriteRequest) => {
         const adapter = adapterRef.current;
         if (!adapter || connectionState !== 'connected') {
@@ -510,6 +520,8 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
         try {
             setError(null);
             setI2cConfigBusy(true);
+            if (request.op !== 'read')
+                invalidateShippingReport();
             const status = await adapter.writeI2cConfig(request);
             updateI2cConfigStatus(status);
             setI2cConfigSupported(status === null ? null : status.configWriteSupported);
@@ -532,14 +544,18 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
             setI2cConfigBusy(false);
             i2cConfigOperationInFlightRef.current = false;
         }
-    }, [connectionState, updateI2cConfigStatus]);
+    }, [connectionState, invalidateShippingReport, updateI2cConfigStatus]);
     return {
+        linkStatus, shippingReportState,
+        loadShippingReport,
         connectionState,
+        connectionSession: connectionSessionRef.current,
         connectedDevice,
         availableDevices,
         identifyingDeviceId,
         sensorData,
         subscribeDisplaySamples,
+        recoveryNotice, recoveryAttempt, recoveryPending, cancelRecovery,
         subscribeTimelineSamples,
         sensorFieldReceivedAt,
         dataState,
@@ -587,12 +603,14 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
         i2cConfigSupported,
         i2cConfigBusy,
         parseErrorStats,
-        error,
+        error: error === null ? null : normalizeBleUserMessage(error),
         isSupported,
         platformInfo,
         cancelScan,
         scanAndConnect,
         connectToDevice,
+        connectToRoutingId,
+        cancelNfcRouting,
         verifyInstalledDemo,
         identifyDevice,
         disconnect,
@@ -614,9 +632,9 @@ export const useBLE = (options: UseBLEOptions = {}): UseBLEReturn => {
         setCardLogging,
         setLedBrightness,
         setLedWindReactive,
-        resetDevice,
-        writeOtaControl,
-        writeStm32UpdateControl,
+        resetDevice: reportActions.resetDevice,
+        writeOtaControl: reportActions.writeOtaControl,
+        writeStm32UpdateControl: reportActions.writeStm32UpdateControl,
         writeCardLogSettings,
         refreshCardLogDetailStatus,
         refreshCardLogSettingsStatus,

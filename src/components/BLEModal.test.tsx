@@ -4,19 +4,23 @@ import { describe, expect, it, vi } from 'vitest';
 import BLEModal from './BLEModal';
 import { recordPerfEvent } from '../utils/renderPerfDiagnostics';
 
+const modalLifecycle = vi.hoisted(() => ({ didDismiss: undefined as undefined | (() => void) }));
+
 vi.mock('@ionic/react', async () => {
   const actual = await vi.importActual<typeof import('@ionic/react')>('@ionic/react');
   type MockIonModalProps = {
     isOpen?: boolean;
+    onDidDismiss?: () => void;
     children?: ReactNode;
     className?: string;
     style?: CSSProperties;
   };
   return {
     ...actual,
-    IonModal: ({ isOpen, children, className, style }: MockIonModalProps) => (
-      isOpen ? <div className={className} style={style}>{children}</div> : null
-    ),
+    IonModal: ({ isOpen, onDidDismiss, children, className, style }: MockIonModalProps) => {
+      modalLifecycle.didDismiss = onDidDismiss;
+      return isOpen ? <div className={className} style={style}>{children}</div> : null;
+    },
   };
 });
 
@@ -65,6 +69,30 @@ describe('BLEModal', () => {
     expect(screen.getByText('再検索').closest('ion-content')).toBeNull();
   });
 
+  it('explains the Web Bluetooth serial limitation only for missing serials', () => {
+    const web = createBLEModalProps({ isOpen: true,
+      platformInfo: { platform: 'web', adapterType: 'WebBluetooth', isSupported: true } });
+    const view = render(<BLEModal {...web} />);
+    expect(screen.getByText('SN: Web版では取得できません')).toBeInTheDocument();
+    view.rerender(<BLEModal {...web} productSerial="1a2b3c4d5e6f" />);
+    expect(screen.getByText('SN: 1A2B3C-4D5E6F')).toBeInTheDocument();
+    view.rerender(<BLEModal {...createBLEModalProps({ isOpen: true })} />);
+    expect(screen.getByText('SN: 未取得')).toBeInTheDocument();
+  });
+
+  it('shows advertised SN, or the local BLE ID only until SN is available', () => {
+    render(<BLEModal {...createBLEModalProps({
+      isOpen: true, connectionState: 'disconnected', connectedDevice: null,
+      availableDevices: [
+        { deviceId: 'opaque-ios-uuid', name: 'ULSA EVO #7', nodeId: 7, routingId: '1a2b3c4d5e6f' },
+        { deviceId: 'legacy-local-id', name: 'ULSA EVO #8', nodeId: 8 },
+      ],
+    })} />);
+    expect(screen.getByText('SN: 1A2B3C-4D5E6F')).toBeInTheDocument();
+    expect(screen.getByText('端末内ID（SN未取得）: legacy-local-id')).toBeInTheDocument();
+    expect(screen.queryByText('opaque-ios-uuid')).not.toBeInTheDocument();
+  });
+
   it('dismisses from the close button rendered inside the modal header', () => {
     const onDismiss = vi.fn();
 
@@ -74,6 +102,32 @@ describe('BLEModal', () => {
 
     expect(onDismiss).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('ble-modal-close').closest('.ble-modal')).not.toBeNull();
+  });
+
+  it('does not attach a delayed dismiss callback that could close a newer BLE dialog', () => {
+    const onDismiss = vi.fn();
+    const props = createBLEModalProps({ isOpen: true, onDismiss });
+    const { rerender } = render(<BLEModal {...props} />);
+    expect(modalLifecycle.didDismiss).toBeUndefined();
+    rerender(<BLEModal {...props} isOpen={false} />);
+    expect(modalLifecycle.didDismiss).toBeUndefined();
+    rerender(<BLEModal {...props} isOpen={true} />);
+    expect(modalLifecycle.didDismiss).toBeUndefined();
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(screen.getByText('BLE接続')).toBeInTheDocument();
+  });
+
+  it('keeps connection controls blocked and offers an explicit disconnect retry after an uncertain stop', () => {
+    const onDisconnect = vi.fn();
+    render(<BLEModal {...createBLEModalProps({
+      isOpen: true, connectionState: 'uncertain', dataState: 'idle', connectedDevice: null,
+      onDisconnect,
+    })} />);
+    expect(screen.getByRole('status', { name: 'BLE接続状態' })).toHaveTextContent('接続状態を確認できません');
+    expect(screen.getByText('検索中…').closest('ion-button'))
+      .toHaveAttribute('data-control-interaction', 'disabled');
+    fireEvent.click(screen.getByText('切断を再試行'));
+    expect(onDisconnect).toHaveBeenCalledOnce();
   });
 
   it('renders separate connect and identify buttons without nested interactive controls', () => {
@@ -270,9 +324,8 @@ describe('BLEModal', () => {
     );
 
     const alerts = screen.getAllByRole('alert');
-    expect(alerts).toHaveLength(2);
-    expect(alerts[0]).toHaveTextContent('このブラウザ/デバイスではBLEがサポートされていません');
-    expect(alerts[1]).toHaveTextContent('BLEの利用を許可してください');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent('BLEの利用を許可してください');
     expect(screen.getByLabelText('接続エラーを閉じる')).toBeInTheDocument();
   });
 
@@ -325,12 +378,15 @@ describe('BLEModal', () => {
           isOpen: true,
           connectionState: 'connected',
           dataState: 'live',
+          productSerial: '1A2B3C4D5E6F',
         })}
       />
     );
 
     expect(screen.getByText('接続中のデバイス')).toBeInTheDocument();
     expect(screen.getByText('ULSA EVO #1')).toBeInTheDocument();
+    expect(screen.getByText('SN: 1A2B3C-4D5E6F')).toBeInTheDocument();
+    expect(screen.queryByText('device-a')).not.toBeInTheDocument();
     expect(screen.getByLabelText('BLE電波強度: 取得待ち')).toBeInTheDocument();
     expect(document.querySelector('.lucide-radio-tower')).toBeInTheDocument();
     expect(document.querySelector('.lucide-bluetooth')).not.toBeInTheDocument();
@@ -364,5 +420,12 @@ describe('BLEModal', () => {
     expect(screen.queryByText('Safari')).not.toBeInTheDocument();
     expect(screen.queryByText('HTTP')).not.toBeInTheDocument();
     expect(screen.queryByText('No Web BLE')).not.toBeInTheDocument();
+  });
+
+  it('keeps NFC tag controls out of the BLE-only connection dialog', () => {
+    render(<BLEModal {...createBLEModalProps({ isOpen: true })} />);
+    expect(screen.queryByText('タグの読取り')).not.toBeInTheDocument();
+    expect(screen.queryByText('タグへの書込み')).not.toBeInTheDocument();
+    expect(screen.queryByText(/出荷成績書/)).not.toBeInTheDocument();
   });
 });

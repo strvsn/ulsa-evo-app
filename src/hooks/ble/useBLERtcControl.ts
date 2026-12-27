@@ -1,3 +1,4 @@
+import { normalizeBleUserMessage } from '../../utils/normalizeBleUserMessage';
 import { useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { IBLEAdapter } from '../../services/ble';
@@ -141,7 +142,7 @@ export const useBLERtcControl = ({
         syncState: 'failed',
         lastSyncAt: Date.now(),
         lastSyncOffsetMs: null,
-        syncMessage: err instanceof Error ? err.message : 'RTC操作に失敗しました',
+        syncMessage: err instanceof Error ? normalizeBleUserMessage(err.message) : 'RTC操作に失敗しました',
       }));
       setError(err instanceof Error ? err.message : 'RTC操作に失敗しました');
     } finally {

@@ -34,6 +34,10 @@ const allowedOrigins = (env: RuntimeEnv): Set<string> => new Set(
 export const resolveAllowedOrigin = (request: Request, env: RuntimeEnv): string | null => {
   const origin = request.headers.get('Origin');
   if (!origin) return null;
+  // The Android WebView can check public store availability on Web deployments
+  // that predate the native client. This does not grant access to other routes.
+  if (origin === 'https://localhost' && new URL(request.url).pathname === '/api/android/release' &&
+      (request.method === 'GET' || request.method === 'OPTIONS')) return origin;
   const allowed = allowedOrigins(env);
   if (allowed.has('*')) return '*';
   if (origin === new URL(request.url).origin || allowed.has(origin)) return origin;

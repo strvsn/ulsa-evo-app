@@ -3,13 +3,15 @@
  * 風速・音仮温度・音速のゲージ表示と風向インジケーターを担当
  */
 
-import { lazy, memo, Suspense, useRef, useState, useEffect } from 'react';
+import { lazy, memo, Suspense, useRef, useState, useEffect, useLayoutEffect } from 'react';
 import { IonCard, IonCardContent, IonSegment, IonLabel, IonToast } from '@ionic/react';
 import type { GaugeType, GaugeChartRef } from '../charts';
 import { convertWindSpeed, type WindSpeedUnit } from '../../utils/windSpeedConverter';
+import { GAUGE_MIN } from '../charts/gaugeScale';
 import { themes } from '../../constants/themes';
 import { recordPerfEvent } from '../../utils/renderPerfDiagnostics';
 import type { DisplaySampleListener } from '../../hooks/ble/types';
+import { SlideShareAction } from './SlideShareAction';
 import { useLongPressSlideImageShare } from '../../hooks/useLongPressSlideImageShare';
 import { IonicControlSegmentButton, NativeControlButton } from '../controls';
 
@@ -17,6 +19,7 @@ const GaugeChart = lazy(() => import('../charts/GaugeChart'));
 
 interface GaugeSlideProps {
   isActive?: boolean;
+  hasLiveData?: boolean;
   selectedGauge: GaugeType;
   onGaugeChange: (gauge: GaugeType) => void;
   windSpeed: number | null;
@@ -50,6 +53,7 @@ const INITIAL_GAUGE_LAYOUT_STATE: GaugeLayoutState = {
  */
 const GaugeSlide: React.FC<GaugeSlideProps> = ({
   isActive = true,
+  hasLiveData = true,
   selectedGauge,
   onGaugeChange,
   windSpeed,
@@ -71,9 +75,10 @@ const GaugeSlide: React.FC<GaugeSlideProps> = ({
 
   const gaugeContainerRef = useRef<HTMLDivElement>(null);
   const windDirectionIndicatorRef = useRef<HTMLDivElement>(null);
-  const liveDirectionContinuousRef = useRef(windDirectionContinuous);
-  const lastLiveDirectionRef = useRef(windDirectionContinuous);
-  const lastLiveSpeedRef = useRef(windSpeed);
+  const initialDirection = Number.isFinite(windDirectionContinuous) ? windDirectionContinuous : 0;
+  const liveDirectionContinuousRef = useRef(initialDirection);
+  const showStaticDot = !subscribeDisplaySamples && hasLiveData && Number.isFinite(windDirectionContinuous)
+    && windSpeed !== null && Number.isFinite(windSpeed) && windSpeed >= 0.5;
   const gaugeLayoutRef = useRef<GaugeLayoutState>(INITIAL_GAUGE_LAYOUT_STATE);
   const [gaugeLayout, setGaugeLayout] = useState<GaugeLayoutState>(() => INITIAL_GAUGE_LAYOUT_STATE);
 
@@ -102,7 +107,7 @@ const GaugeSlide: React.FC<GaugeSlideProps> = ({
     switch (selectedGauge) {
       case 'windSpeed': {
         const converted = convertWindSpeed(windSpeedMax, windSpeedUnit);
-        return converted % 1 === 0 ? converted.toFixed(0) : converted.toFixed(1);
+        return String(Number(converted.toFixed(2)));
       }
       case 'temperature':
         return temperatureMax.toString();
@@ -111,6 +116,8 @@ const GaugeSlide: React.FC<GaugeSlideProps> = ({
     }
   };
 
+  const rangeMin = GAUGE_MIN[selectedGauge];
+  const rangeMax = getMaxDisplayValue();
   const rangeUnit = selectedGauge === 'temperature'
     ? '°C'
     : selectedGauge === 'soundSpeed'
@@ -156,26 +163,33 @@ const GaugeSlide: React.FC<GaugeSlideProps> = ({
     return () => observer.disconnect();
   }, [isActive]);
 
-  useEffect(() => {
-    if (!subscribeDisplaySamples) return undefined;
+  useLayoutEffect(() => {
+    const indicator = windDirectionIndicatorRef.current;
+    if (!subscribeDisplaySamples || !indicator) return;
+    indicator.style.opacity = '0';
+    if (!isActive || !hasLiveData || selectedGauge !== 'windSpeed') return;
+    let lastDirection: number | undefined;
+    let visible = false;
     return subscribeDisplaySamples(({ latestSample }) => {
-      const indicator = windDirectionIndicatorRef.current;
-      if (!indicator) return;
-      if (!Object.is(lastLiveDirectionRef.current, latestSample.windDirection)) {
-        lastLiveDirectionRef.current = latestSample.windDirection;
+      const { windDirection: direction, windSpeed: speed } = latestSample;
+      // A missing direction must never enter the running angle. Its last finite
+      // value is only a reference for the shortest path when data resumes.
+      if (Number.isFinite(direction) && direction !== lastDirection) {
+        lastDirection = direction;
         const currentDisplay = ((liveDirectionContinuousRef.current % 360) + 360) % 360;
-        let delta = latestSample.windDirection - currentDisplay;
+        let delta = direction - currentDisplay;
         if (delta > 180) delta -= 360;
         if (delta < -180) delta += 360;
         liveDirectionContinuousRef.current += delta;
         indicator.style.transform = `translate(-50%, -50%) rotate(${liveDirectionContinuousRef.current}deg)`;
       }
-      if (!Object.is(lastLiveSpeedRef.current, latestSample.windSpeed)) {
-        lastLiveSpeedRef.current = latestSample.windSpeed;
-        indicator.style.opacity = latestSample.windSpeed >= 0.5 ? '1' : '0';
+      const show = Number.isFinite(direction) && Number.isFinite(speed) && speed >= 0.5;
+      if (visible !== show) {
+        visible = show;
+        indicator.style.opacity = visible ? '1' : '0';
       }
     });
-  }, [subscribeDisplaySamples]);
+  }, [subscribeDisplaySamples, isActive, hasLiveData, selectedGauge]);
 
   return (
     <div className="slide-content">
@@ -207,22 +221,22 @@ const GaugeSlide: React.FC<GaugeSlideProps> = ({
                 <GaugeChart
                   ref={gaugeChartRef}
                   selectedGauge={selectedGauge}
-                  windSpeed={windSpeed}
+                  windSpeed={hasLiveData ? windSpeed : null}
                   windSpeedUnit={windSpeedUnit}
-                  temperature={temperature}
-                  soundSpeed={soundSpeed}
+                  temperature={hasLiveData ? temperature : null}
+                  soundSpeed={hasLiveData ? soundSpeed : null}
                   containerSize={gaugeLayout.containerSize}
                   themeIndex={themeIndex}
                   windSpeedMax={windSpeedMax}
                   temperatureMax={temperatureMax}
                   soundSpeedMax={soundSpeedMax}
-                  subscribeDisplaySamples={subscribeDisplaySamples}
+                  subscribeDisplaySamples={hasLiveData ? subscribeDisplaySamples : undefined}
                 />
               </Suspense>
             )}
             {selectedGauge === 'windSpeed' && (
               <>
-                {/* 風向インジケーター: 風速0.5m/s以下では非表示 */}
+                {/* 風向インジケーター: 欠測時と風速0.5m/s未満では非表示 */}
                 <div 
                   ref={windDirectionIndicatorRef}
                   style={{
@@ -231,11 +245,11 @@ const GaugeSlide: React.FC<GaugeSlideProps> = ({
                     left: '50%',
                     width: '100%',
                     height: '100%',
-                    transform: `translate(-50%, -50%) rotate(${windDirectionContinuous}deg)`,
+                    transform: `translate(-50%, -50%) rotate(${subscribeDisplaySamples ? 0 : initialDirection}deg)`,
                     transition: 'transform 0.08s linear',
                     willChange: 'transform',
                     pointerEvents: 'none',
-                    opacity: windSpeed !== null && windSpeed >= 0.5 ? 1 : 0
+                    opacity: showStaticDot ? 1 : 0
                   }}
                 >
                   <div 
@@ -256,6 +270,7 @@ const GaugeSlide: React.FC<GaugeSlideProps> = ({
             )}
           </div>
           <div className={`gauge-control-bar ${selectedGauge === 'windSpeed' ? '' : 'single'}`}>
+            <SlideShareAction className="gauge-control-button" imageShare={imageShare} />
             {selectedGauge === 'windSpeed' && (
               <NativeControlButton
                 controlSize="M44"
@@ -273,10 +288,10 @@ const GaugeSlide: React.FC<GaugeSlideProps> = ({
               controlVariant="secondary"
               className="gauge-control-button max-value-button"
               onClick={cycleMax}
-              aria-label={`表示範囲を変更。現在 0 から ${getMaxDisplayValue()} ${rangeUnit}`}
+              aria-label={`表示範囲を変更。現在 ${rangeMin} から ${rangeMax} ${rangeUnit}`}
             >
               <span>表示範囲</span>
-              <strong>0–{getMaxDisplayValue()} {rangeUnit}</strong>
+              <strong>{rangeMin}–{rangeMax} {rangeUnit}</strong>
             </NativeControlButton>
           </div>
         </IonCardContent>
@@ -297,6 +312,7 @@ const areGaugeSlidePropsEqual = (previous: GaugeSlideProps, next: GaugeSlideProp
 
   const controlPropsAreEqual =
     previousActive === nextActive &&
+    previous.hasLiveData === next.hasLiveData &&
     previous.selectedGauge === next.selectedGauge &&
     previous.windSpeedUnit === next.windSpeedUnit &&
     previous.onGaugeChange === next.onGaugeChange &&

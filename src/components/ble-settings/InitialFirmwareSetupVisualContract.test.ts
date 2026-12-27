@@ -35,6 +35,16 @@ describe('Initial firmware setup visual contract', () => {
     expect(source).not.toMatch(/>INITIAL</);
   });
 
+  it('constrains the image to its frame even when USB routes are unavailable', () => {
+    const frame = css.match(/\.initial-setup-product-frame\s*\{([^}]+)\}/)?.[1];
+    const image = css.match(/\.initial-setup-product-image\s*\{([^}]+)\}/)?.[1];
+    expect(frame).toContain('grid-template: minmax(0, 1fr) / minmax(0, 1fr)');
+    expect(image).toMatch(/(?:^|\s)width: 100%;/);
+    expect(image).toContain('height: 100%;');
+    expect(image).toContain('min-height: 0;');
+    expect(image).toContain('object-fit: contain;');
+  });
+
   it('keeps the iPhone presentation as a centered popup rather than a full-screen page', () => {
     expect(source).not.toContain('IonPage');
     expect(source).not.toContain('IonContent');
@@ -56,7 +66,7 @@ describe('Initial firmware setup visual contract', () => {
     expect(css).toContain('margin-inline-end: 8px');
     expect(source).toContain('<input type="checkbox"');
     expect(source).toContain('disabled={!introConsentAccepted}');
-    expect(source).toContain('アプリ接続にはファームウェア更新が必要です');
+    expect(source).toContain('ULSA EVOをアプリと連携するには');
     expect(source).toContain('これからインストールするのは、評価・開発用の「デモファームウェア」です。');
     expect(source).toContain('ファームウェアおよび計測アプリの完全な動作を保証するものではありません。');
     expect(source).toContain('インストールや利用による不具合・損害は補償できません。');

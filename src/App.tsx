@@ -3,6 +3,7 @@ import { IonApp, IonRouterOutlet, setupIonicReact } from '@ionic/react';
 import { IonReactRouter } from '@ionic/react-router';
 import Dashboard from './pages/Dashboard';
 import { useUniversalAppLinks } from './hooks/useUniversalAppLinks';
+import { routingIdFromAppUrl } from './services/nfc/routing';
 
 /* Core CSS required for Ionic components to work properly */
 import '@ionic/react/css/core.css';
@@ -43,6 +44,13 @@ const UniversalAppLinks: React.FC = () => {
   return null;
 };
 
+// Redirects run before the link listener. Do not turn a query or an unknown
+// path into a directed connection by forwarding only its NFC fragment.
+const dashboardHash = (hash: string): string => {
+  if (!hash.startsWith('#nfc=')) return hash;
+  return window.location.hash === hash && routingIdFromAppUrl(window.location.href) ? hash : '';
+};
+
 const App: React.FC = () => (
   <IonApp>
     <IonReactRouter>
@@ -51,14 +59,14 @@ const App: React.FC = () => (
         <Route exact path="/dashboard">
           <Dashboard />
         </Route>
-        <Route exact path="/">
-          <Redirect to="/dashboard" />
-        </Route>
+        <Route exact path="/" render={({ location }) => (
+          <Redirect to={{ pathname: '/dashboard', hash: dashboardHash(location.hash) }} />
+        )} />
         <Route
           render={({ location }) => (
             location.pathname === '/dashboard'
               ? null
-              : <Redirect to="/dashboard" />
+              : <Redirect to={{ pathname: '/dashboard', hash: dashboardHash(location.hash) }} />
           )}
         />
       </IonRouterOutlet>

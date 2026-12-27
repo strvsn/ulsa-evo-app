@@ -3,8 +3,9 @@ import type { RefObject } from 'react';
 import { NumericRingBuffer, RingBuffer } from '../utils/RingBuffer';
 import { ReferenceWindSpeedWindow, REFERENCE_WIND_METRICS_WINDOW_MS } from '../utils/derivedWindMetrics';
 import type { SensorData } from '../types/ble';
-import type { SensorValues, UseSensorDataReturn } from '../types/sensor';
+import type { SensorValues, UseSensorDataReturn, UnchangedDisplayListener } from '../types/sensor';
 import type { LineChartRef } from '../components/charts';
+import { displaySpeedMps } from '../utils/windSpeedConverter';
 import { recordPerfEvent } from '../utils/renderPerfDiagnostics';
 import type { DisplaySampleListener, SensorDisplayUpdate, TimelineSampleListener } from './ble/types';
 export const MAX_HISTORY = 6000;
@@ -35,7 +36,6 @@ const createTimestamp = (timestampMs: number = Date.now()): string => new Date(t
     second: '2-digit',
     hour12: false,
 });
-const normalizeOptionalSpeed = (value: number | null | undefined): number => (typeof value === 'number' && Number.isFinite(value) ? Number(value.toFixed(2)) : Number.NaN);
 const normalizeDirection = (degrees: number): number => ((degrees % 360) + 360) % 360;
 const measurementUsable = (data: SensorData): boolean => (data.statusProtocolVersion !== 2 && data.statusProtocolVersion !== 3) ||
     data.sensorStatus === 1;
@@ -67,8 +67,6 @@ const areSensorValuesEqual = (a: SensorValues, b: SensorValues): boolean => Obje
 const EMPTY_SENSOR_VALUES = createEmptySensorValues();
 const useSensorDataController = (lineChartRef: RefObject<LineChartRef | null>, reactiveValues: boolean): SensorDataController => {
     const windSpeedBuffer = useMemo(() => new NumericRingBuffer(MAX_HISTORY), []);
-    const windSpeedABuffer = useMemo(() => new NumericRingBuffer(MAX_HISTORY), []);
-    const windSpeedBBuffer = useMemo(() => new NumericRingBuffer(MAX_HISTORY), []);
     const windDirectionBuffer = useMemo(() => new NumericRingBuffer(MAX_HISTORY), []);
     const temperatureBuffer = useMemo(() => new NumericRingBuffer(MAX_HISTORY), []);
     const soundSpeedBuffer = useMemo(() => new NumericRingBuffer(MAX_HISTORY), []);
@@ -96,9 +94,12 @@ const useSensorDataController = (lineChartRef: RefObject<LineChartRef | null>, r
     }, [reactiveValues]);
     const windSpeedAverage10mRef = useRef<number | null>(null);
     const displayUpdateRef = useRef<SensorDisplayUpdate | null>(null);
+    const unchangedListeners = useRef(new Set<UnchangedDisplayListener>());
+    const subscribeUnchangedDisplay = useCallback((listener: UnchangedDisplayListener) => {
+        unchangedListeners.current.add(listener);
+        return () => { unchangedListeners.current.delete(listener); };
+    }, []);
     const windSpeedBufferRef = useRef(windSpeedBuffer);
-    const windSpeedABufferRef = useRef(windSpeedABuffer);
-    const windSpeedBBufferRef = useRef(windSpeedBBuffer);
     const windDirectionBufferRef = useRef(windDirectionBuffer);
     const temperatureBufferRef = useRef(temperatureBuffer);
     const soundSpeedBufferRef = useRef(soundSpeedBuffer);
@@ -109,8 +110,6 @@ const useSensorDataController = (lineChartRef: RefObject<LineChartRef | null>, r
     const bufferRefs = useMemo(() => ({
         referenceWindSpeedWindowRef,
         windSpeedBufferRef,
-        windSpeedABufferRef,
-        windSpeedBBufferRef,
         windDirectionBufferRef,
         temperatureBufferRef,
         soundSpeedBufferRef,
@@ -119,8 +118,6 @@ const useSensorDataController = (lineChartRef: RefObject<LineChartRef | null>, r
     }), [
         referenceWindSpeedWindowRef,
         windSpeedBufferRef,
-        windSpeedABufferRef,
-        windSpeedBBufferRef,
         windDirectionBufferRef,
         temperatureBufferRef,
         soundSpeedBufferRef,
@@ -128,9 +125,8 @@ const useSensorDataController = (lineChartRef: RefObject<LineChartRef | null>, r
         timestampMsBufferRef
     ]);
     const resetReadings = useCallback(() => {
+        displayUpdateRef.current = null;
         const hasBufferedReadings = windSpeedBuffer.length > 0 ||
-            windSpeedABuffer.length > 0 ||
-            windSpeedBBuffer.length > 0 ||
             windDirectionBuffer.length > 0 ||
             temperatureBuffer.length > 0
             ||
@@ -147,8 +143,6 @@ const useSensorDataController = (lineChartRef: RefObject<LineChartRef | null>, r
             return;
         }
         windSpeedBuffer.clear();
-        windSpeedABuffer.clear();
-        windSpeedBBuffer.clear();
         windDirectionBuffer.clear();
         temperatureBuffer.clear();
         soundSpeedBuffer.clear();
@@ -158,8 +152,6 @@ const useSensorDataController = (lineChartRef: RefObject<LineChartRef | null>, r
         lineChartRef.current?.updateData();
     }, [
         windSpeedBuffer,
-        windSpeedABuffer,
-        windSpeedBBuffer,
         windDirectionBuffer,
         temperatureBuffer,
         soundSpeedBuffer,
@@ -178,15 +170,13 @@ const useSensorDataController = (lineChartRef: RefObject<LineChartRef | null>, r
             ? Number(data.windSpeed.toFixed(2))
             : Number.NaN;
         windSpeedBuffer.push(newWindSpeed);
-        windSpeedABuffer.push(normalizeOptionalSpeed(data.windSpeedA));
-        windSpeedBBuffer.push(normalizeOptionalSpeed(data.windSpeedB));
         timestampMsBuffer.push(sampleTimestamp);
         referenceWindSpeedWindow.push(usable ? newWindSpeed : Number.NaN, sampleTimestamp);
         windSpeedAverage10mRef.current = referenceWindSpeedWindow.getAverage(sampleTimestamp);
         const rawDirection = Number.isFinite(data.windDirection)
             ? normalizeDirection(data.windDirection)
             : Number.NaN;
-        const newDirection = Number.isFinite(rawDirection) ? Math.round(rawDirection) : Number.NaN;
+        const newDirection = Number.isFinite(rawDirection) ? Math.round(rawDirection) % 360 : Number.NaN;
         windDirectionBuffer.push(newDirection);
         const newTemperature = Number.isFinite(data.temperature)
             ? Number(data.temperature.toFixed(1))
@@ -202,8 +192,6 @@ const useSensorDataController = (lineChartRef: RefObject<LineChartRef | null>, r
         }
     }, [
         windSpeedBuffer,
-        windSpeedABuffer,
-        windSpeedBBuffer,
         windDirectionBuffer,
         temperatureBuffer,
         soundSpeedBuffer,
@@ -217,13 +205,11 @@ const useSensorDataController = (lineChartRef: RefObject<LineChartRef | null>, r
         const data = update.latestSample;
         const previousValues = valuesRef.current;
         const usable = measurementUsable(data);
-        const windSpeed = Number.isFinite(data.windSpeed)
-            ? Number(data.windSpeed.toFixed(2))
-            : null;
+        const windSpeed = displaySpeedMps(data.windSpeed);
         const rawWindDirection = Number.isFinite(data.windDirection)
             ? normalizeDirection(data.windDirection)
             : null;
-        const windDirection = rawWindDirection === null ? null : Math.round(rawWindDirection);
+        const windDirection = rawWindDirection === null ? null : Math.round(rawWindDirection) % 360;
         const headingSpeed = Number.isFinite(data.headingSpeed)
             ? Number(data.headingSpeed.toFixed(2))
             : null;
@@ -244,8 +230,12 @@ const useSensorDataController = (lineChartRef: RefObject<LineChartRef | null>, r
             temperature,
             soundSpeed,
         };
-        if (!areSensorValuesEqual(previousValues, nextValues))
+        if (!areSensorValuesEqual(previousValues, nextValues)) {
             publishPresentationValues(nextValues);
+        }
+        else if (unchangedListeners.current.size) {
+            unchangedListeners.current.forEach(listener => listener(update, previousValues));
+        }
     }, [publishPresentationValues]);
     return {
         values,
@@ -254,6 +244,7 @@ const useSensorDataController = (lineChartRef: RefObject<LineChartRef | null>, r
         bufferRefs,
         lastDebugLogTime,
         displayUpdateRef,
+        subscribeUnchangedDisplay,
         resetReadings,
         applyLatestData,
         ingestLiveSample,
@@ -264,7 +255,7 @@ export const useLiveSensorData = ({ active, subscribeDisplaySamples, subscribeTi
     useLayoutEffect(() => subscribeTimelineSamples(ingestLiveSample), [ingestLiveSample, subscribeTimelineSamples]);
 };
 export const useSensorData = ({ dataSource, subscribeDisplaySamples, subscribeTimelineSamples, lineChartRef, reactiveValues = true, }: UseSensorDataOptions): UseSensorDataReturn => {
-    const { values, getPresentationValues, subscribePresentationValues, bufferRefs, lastDebugLogTime, displayUpdateRef, resetReadings, applyLatestData, ingestLiveSample, } = useSensorDataController(lineChartRef, reactiveValues);
+    const { values, getPresentationValues, subscribePresentationValues, bufferRefs, lastDebugLogTime, displayUpdateRef, subscribeUnchangedDisplay, resetReadings, applyLatestData, ingestLiveSample, } = useSensorDataController(lineChartRef, reactiveValues);
     useEffect(() => {
         if (dataSource === 'empty') {
             resetReadings();
@@ -292,5 +283,6 @@ export const useSensorData = ({ dataSource, subscribeDisplaySamples, subscribeTi
         bufferRefs,
         lastDebugLogTime,
         displayUpdateRef,
+        subscribeUnchangedDisplay,
     };
 };

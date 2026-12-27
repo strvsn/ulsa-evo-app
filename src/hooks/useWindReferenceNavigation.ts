@@ -85,9 +85,10 @@ const resolveHeadingState = (
     return { ...initialHeadingState('compass', isSupported), status: 'restricted' };
   }
 
-  const hasHeading = update.available
-    && update.trueHeading !== null
-    && update.headingAccuracy !== null
+  const hasHeading = update.authorization === 'authorized' && update.available
+    && update.trueHeading !== null && Number.isFinite(update.trueHeading)
+    && update.trueHeading >= 0 && update.trueHeading < 360
+    && update.headingAccuracy !== null && Number.isFinite(update.headingAccuracy)
     && update.headingAccuracy >= 0;
   if (!hasHeading) {
     return initialHeadingState('compass', isSupported);
@@ -127,7 +128,7 @@ const navigationMotionSample = (update: TrueNavigationUpdate): GnssMotionSample 
 });
 
 /**
- * Owns the single Core Location bridge session used by the three-state control.
+ * Owns the single native location bridge session used by the three-state control.
  * Lifecycle operations are serialized so a previous mode cannot stop a newly
  * started mode during rapid transitions or React Strict Mode remounts.
  */
@@ -174,6 +175,7 @@ export const useWindReferenceNavigation = (
 
     let disposed = false;
     let started = false;
+    let receivedUpdate = false;
     let listener: Awaited<
       ReturnType<typeof subscribeToTrueHeading | typeof subscribeToTrueNavigation>
     > = null;
@@ -182,7 +184,8 @@ export const useWindReferenceNavigation = (
       if (disposed) return;
       if (mode === 'gnss') {
         listener = await subscribeToTrueNavigation((update) => {
-          if (disposed) return;
+          if (disposed || !started) return;
+          receivedUpdate = true;
           const receivedAt = Date.now();
           const nextSample = navigationMotionSample(update);
           setHeading((current) => resolveHeadingState(
@@ -202,7 +205,8 @@ export const useWindReferenceNavigation = (
         });
       } else {
         listener = await subscribeToTrueHeading((update) => {
-          if (!disposed) {
+          if (!disposed && started) {
+            receivedUpdate = true;
             setHeading((current) => resolveHeadingState(
               update,
               Date.now(),
@@ -215,31 +219,41 @@ export const useWindReferenceNavigation = (
 
       started = true;
       const initial = await startTrueHeading({ navigationMode: mode === 'gnss' });
-      if (!disposed) {
+      // The native bridge can deliver a live event before resolving start().
+      if (!disposed && !receivedUpdate) {
         setHeading((current) => resolveHeadingState(initial, null, current.status));
+      }
+    };
+
+    const release = async () => {
+      const handle = listener;
+      listener = null;
+      const stop = started;
+      started = false;
+      try {
+        await handle?.remove();
+      } finally {
+        if (stop) await stopTrueHeading();
       }
     };
 
     lifecycleQueue.current = lifecycleQueue.current
       .catch(() => undefined)
       .then(begin)
-      .catch(() => {
-        if (!disposed) {
-          setHeading({
-            ...initialHeadingState(mode, nativeAvailable),
-            status: 'unavailable',
-          });
-        }
+      .catch(async () => {
+        if (disposed) return; // Cleanup has already queued release.
+        setHeading({ ...initialHeadingState(mode, nativeAvailable), status: 'unavailable' });
+        gnssSampleRef.current = resetSample;
+        setGnssSample(resetSample);
+        setGnssAssessment(assessGnssMotion(resetSample, Date.now(), false));
+        await release().catch(() => undefined);
       });
 
     return () => {
       disposed = true;
       lifecycleQueue.current = lifecycleQueue.current
-        .catch(() => undefined)
-        .then(async () => {
-          await listener?.remove();
-          if (started) await stopTrueHeading();
-        });
+        .then(release)
+        .catch(() => undefined);
     };
   }, [documentVisible, isActive, mode, nativeAvailable]);
 

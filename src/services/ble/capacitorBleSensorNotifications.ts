@@ -1,8 +1,8 @@
 import { BleClient } from '@capacitor-community/bluetooth-le';
 import type { SensorData } from '../../types/ble';
-import type { NotificationStartResult, SensorFieldName, SensorStatusCallback } from './IBLEAdapter';
+import type { IBLEAdapter, NotificationStartResult, SensorFieldName, SensorStatusCallback } from './IBLEAdapter';
 import { CHARACTERISTIC_UUIDS, SERVICE_UUIDS } from './bleConstants';
-import { parseHeadingSpeed, parseSensorStatus, parseSoundSpeed, parseTemperature, parseWindAxisSpeeds, parseWindDirection, parseWindSpeed, } from './bleDataParser';
+import { parseHeadingSpeed, parseSensorStatus, parseSoundSpeed, parseTemperature, parseWindDirection, parseWindSpeed, } from './bleDataParser';
 const OPTIONAL_START_TIMEOUT_MS = 1500;
 const withOptionalTimeout = async (task: Promise<unknown>): Promise<void> => {
     let timeout: ReturnType<typeof setTimeout> | null = null;
@@ -26,6 +26,7 @@ type StartCapacitorSensorNotificationsOptions = {
     onSensorStatus: SensorStatusCallback;
     setSensorStatusPollInterval: (interval: ReturnType<typeof setInterval>) => void;
     isSessionActive: () => boolean;
+    installRepair?: (repair: NonNullable<IBLEAdapter['repairField']>) => void;
     stopSensorNotifications: () => Promise<void>;
 };
 type CapacitorSensorNotificationDefinition = {
@@ -46,7 +47,6 @@ const createInitialNotificationResult = (): NotificationStartResult => ({
     optional: {
         soundSpeed: false,
         headingSpeed: false,
-        windAxisSpeeds: false,
         sensorStatus: false,
     },
     startedCount: 0,
@@ -93,15 +93,6 @@ const optionalNotifications: CapacitorSensorNotificationDefinition[] = [
         resultGroup: 'optional',
         resultKey: 'headingSpeed',
         parsePatch: (value) => ({ headingSpeed: parseHeadingSpeed(value) }),
-    },
-    {
-        serviceUuid: SERVICE_UUIDS.ULSA_WIND,
-        characteristicUuid: CHARACTERISTIC_UUIDS.WIND_AXIS_SPEEDS,
-        changedField: 'windAxisSpeeds',
-        resultGroup: 'optional',
-        resultKey: 'windAxisSpeeds',
-        parsePatch: (value) => parseWindAxisSpeeds(value),
-        engineeringOnly: true,
     }
 ];
 const markNotificationStarted = (result: NotificationStartResult, group: CapacitorSensorNotificationDefinition['resultGroup'], key: CapacitorSensorNotificationDefinition['resultKey']): void => {
@@ -144,7 +135,10 @@ const startSensorStatusNotification = async (result: NotificationStartResult, op
         if (!options.isSessionActive())
             return;
     }
-    catch { /* Optional cleanup may already have completed. */ }
+    catch {
+        if (!options.isSessionActive())
+            return;
+    }
     const value = await BleClient.read(options.deviceId, SERVICE_UUIDS.ULSA_WIND, CHARACTERISTIC_UUIDS.SENSOR_STATUS);
     if (!options.isSessionActive())
         return;
@@ -180,9 +174,30 @@ const startOptionalCapacitorSensorNotifications = async (result: NotificationSta
 };
 export const startCapacitorBleSensorNotifications = async (options: StartCapacitorSensorNotificationsOptions): Promise<NotificationStartResult> => {
     const result = createInitialNotificationResult();
-    await Promise.allSettled(requiredNotifications.map((definition) => startCapacitorNotification(definition, result, options)));
+    const versions = new Map<SensorFieldName, number>();
+    const startField = (definition: CapacitorSensorNotificationDefinition, target: NotificationStartResult) => {
+        const version = versions.get(definition.changedField);
+        return startCapacitorNotification(definition, target, {
+            ...options,
+            isSessionActive: () => options.isSessionActive() && versions.get(definition.changedField) === version,
+        });
+    };
+    options.installRepair?.(async (field, current) => {
+        const definition = requiredNotifications.find(d => d.changedField === field);
+        if (!definition || !current() || !options.isSessionActive())
+            return;
+        const version = (versions.get(field) ?? 0) + 1;
+        versions.set(field, version);
+        await BleClient.stopNotifications(options.deviceId, definition.serviceUuid, definition.characteristicUuid)
+            .catch(() => undefined);
+        if (!options.isSessionActive() || versions.get(field) !== version)
+            return;
+        await startField(definition, createInitialNotificationResult());
+    });
+    await Promise.allSettled(requiredNotifications.map((definition) => startField(definition, result)));
     if (!Object.values(result.required).some(Boolean)) {
-        await options.stopSensorNotifications();
+        if (options.isSessionActive())
+            await options.stopSensorNotifications();
         throw new Error('標準センサー通知を1項目も開始できませんでした');
     }
     void Promise.resolve()
@@ -190,21 +205,23 @@ export const startCapacitorBleSensorNotifications = async (options: StartCapacit
         .catch((error) => console.warn('[BLE] 任意センサー通知の開始に失敗:', error));
     return result;
 };
-export const stopCapacitorBleSensorNotifications = async (deviceId: string): Promise<void> => {
-    const notifications = [
+export const stopCapacitorBleSensorNotifications = async (deviceId: string, current: () => boolean): Promise<void> => {
+    const targets: {
+        service: string;
+        char: string;
+        engineeringOnly?: boolean;
+    }[] = [
         { service: SERVICE_UUIDS.ENVIRONMENTAL_SENSING, char: CHARACTERISTIC_UUIDS.APPARENT_WIND_DIRECTION },
         { service: SERVICE_UUIDS.ENVIRONMENTAL_SENSING, char: CHARACTERISTIC_UUIDS.APPARENT_WIND_SPEED },
         { service: SERVICE_UUIDS.ENVIRONMENTAL_SENSING, char: CHARACTERISTIC_UUIDS.TEMPERATURE },
         { service: SERVICE_UUIDS.ULSA_WIND, char: CHARACTERISTIC_UUIDS.SOUND_SPEED },
         { service: SERVICE_UUIDS.ULSA_WIND, char: CHARACTERISTIC_UUIDS.HEADING_SPEED },
-        {
-            service: SERVICE_UUIDS.ULSA_WIND,
-            char: CHARACTERISTIC_UUIDS.WIND_AXIS_SPEEDS,
-            engineeringOnly: true,
-        },
         { service: SERVICE_UUIDS.ULSA_WIND, char: CHARACTERISTIC_UUIDS.SENSOR_STATUS }
-    ].filter((notification) => !notification.engineeringOnly);
+    ];
+    const notifications = targets.filter((notification) => !notification.engineeringOnly);
     for (const { service, char } of notifications) {
+        if (!current())
+            return;
         try {
             await BleClient.stopNotifications(deviceId, service, char);
         }

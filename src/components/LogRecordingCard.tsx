@@ -5,7 +5,7 @@ import {
   type LogRecordingDestinationStatus,
 } from '../hooks/logging/logRecordingVisuals';
 import { NativeControlButton } from './controls';
-import { memo } from 'react';
+import { memo, useEffect, useState } from 'react';
 
 type LogRecordingCardProps = {
   active: boolean;
@@ -14,6 +14,10 @@ type LogRecordingCardProps = {
   modeLabel: string;
   elapsedLabel: string;
   actionTitle: string;
+  wired?: boolean;
+  cardHint?: string;
+  recordingNotice?: string;
+  interrupted?: boolean;
   destinations: LogRecordingDestinationStatus[];
   canChangeDestinations: boolean;
   onToggleDestination: (destination: LogRecordingDestination) => void;
@@ -26,7 +30,7 @@ const destinationLabel = (destination: LogRecordingDestinationStatus['destinatio
 const destinationDisplayLabel = (destination: LogRecordingDestination, recording: boolean) =>
   recording
     ? destination === 'card' ? 'カード内記録中' : 'アプリ内記録中'
-    : destinationLabel(destination);
+    : destination === 'card' ? 'カード' : 'アプリ';
 
 const destinationStateLabel = (state: LogRecordingDestinationStatus['state']) => ({
   disabled: '無効',
@@ -41,6 +45,10 @@ const areLogRecordingCardPropsEqual = (
   previous: LogRecordingCardProps,
   next: LogRecordingCardProps,
 ): boolean => (
+  previous.wired === next.wired &&
+  previous.cardHint === next.cardHint &&
+  previous.interrupted === next.interrupted &&
+  previous.recordingNotice === next.recordingNotice &&
   previous.active === next.active &&
   previous.disabled === next.disabled &&
   previous.hasError === next.hasError &&
@@ -84,13 +92,24 @@ export const LogRecordingCard = memo(({
   modeLabel,
   elapsedLabel,
   actionTitle,
+  wired, cardHint,
+  recordingNotice,
+  interrupted,
   destinations,
   canChangeDestinations,
   onToggleDestination,
   onToggle,
 }: LogRecordingCardProps) => {
+  const [showNotice, setShowNotice] = useState(false);
+  useEffect(() => {
+    setShowNotice(Boolean(recordingNotice));
+    if (!recordingNotice) return;
+    const timer = window.setTimeout(() => setShowNotice(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [recordingNotice]);
   const destinationStatuses = new Map(destinations.map((status) => [status.destination, status]));
-  const appRecordingActive = destinationStatuses.get('browser')?.state === 'recording';
+  const app = destinationStatuses.get('browser');
+  const appRecordingActive = app?.state === 'recording' || app?.detail === '受信待ち';
 
   return (
     <section
@@ -107,20 +126,29 @@ export const LogRecordingCard = memo(({
             strokeWidth={1.8}
             aria-hidden="true"
           />
-          <span className="log-recording-card-title">ログ</span>
+          <span className="log-recording-card-title">保存先</span>
         </div>
 
         <div className="log-recording-card-destinations" aria-label="保存先の状態">
           {destinationOrder.map((destination) => {
             const status = destinationStatuses.get(destination);
             const state = status?.state ?? 'disabled';
-            const detail = status?.detail;
+            const notice = destination === 'browser' && showNotice && state !== 'recording' && recordingNotice;
+            const detail = destination === 'card' ? (wired ? cardHint : status?.detail ?? cardHint)
+              : state === 'error' ? '保存エラー' : status?.detail || (notice ? interrupted ? '中断あり' : '記録終了' : undefined);
+            const label = detail === 'I2C計測へ戻す' ? '計測に戻す'
+              : detail && detail.length > 6 ? '要確認' : detail;
+            const explanation = detail === '未確認' ? 'カードの記録状況は再接続後に確認できます。'
+              : detail === '受信待ち' ? '未受信の区間は欠測になります。'
+              : notice || undefined;
             const selected = status?.selected ?? false;
             const stateLabel = [
-              `${destinationLabel(destination)}: ${selected && state === 'disabled' ? '選択中・利用不可' : destinationStateLabel(state)}`,
-              detail,
+              `${destinationLabel(destination)}: ${detail && state === 'ready' ? '待機' : selected && state === 'disabled' ? '選択中・利用不可' : destinationStateLabel(state)}`,
+              detail, explanation,
             ].filter(Boolean).join('、');
-            const toggleLabel = destinationToggleLabel(destination, state, selected, canChangeDestinations);
+            const toggleLabel = wired
+              ? destination === 'card' ? 'カードの操作にはBLE接続が必要です' : 'USB接続時はアプリに記録します'
+              : destinationToggleLabel(destination, state, selected, canChangeDestinations);
             return (
               <NativeControlButton
                 key={destination}
@@ -131,7 +159,7 @@ export const LogRecordingCard = memo(({
                 data-testid={`log-recording-destination-${destination}`}
                 aria-label={`${stateLabel}。${toggleLabel}`}
                 aria-pressed={selected}
-                title={toggleLabel}
+                title={detail ? [detail, explanation, toggleLabel].filter(Boolean).join('。') : toggleLabel}
                 disabled={!canChangeDestinations || state === 'recording'}
                 onClick={() => onToggleDestination(destination)}
               >
@@ -145,18 +173,13 @@ export const LogRecordingCard = memo(({
                     />
                   )}
                 </span>
-                <span className="log-recording-card-destination-label">
-                  {destinationDisplayLabel(destination, state === 'recording')}
+                <span
+                  className="log-recording-card-destination-label"
+                  data-testid={detail ? `log-recording-destination-detail-${destination}` : undefined}
+                  aria-live="polite"
+                >
+                  {label || destinationDisplayLabel(destination, state === 'recording')}
                 </span>
-                {detail && (
-                  <span
-                    className="log-recording-card-destination-detail"
-                    data-testid={`log-recording-destination-detail-${destination}`}
-                    aria-hidden="true"
-                  >
-                    {detail}
-                  </span>
-                )}
               </NativeControlButton>
             );
           })}
@@ -164,7 +187,7 @@ export const LogRecordingCard = memo(({
 
         {appRecordingActive && (
           <div className="log-recording-card-metric log-recording-card-elapsed-metric">
-            <span className="log-recording-card-metric-label">アプリ内記録時間</span>
+            <span className="log-recording-card-metric-label">記録開始から</span>
             <time
               className="log-recording-card-elapsed"
               data-testid="log-recording-elapsed"
@@ -190,12 +213,9 @@ export const LogRecordingCard = memo(({
           {active
             ? <CircleStop className="ulsa-icon" size={17} strokeWidth={1.9} aria-hidden="true" />
             : <CirclePlay className="ulsa-icon" size={17} strokeWidth={1.9} aria-hidden="true" />}
-          <span>{active ? '停止' : '開始'}</span>
+          <span>{active ? '記録停止' : '記録開始'}</span>
         </NativeControlButton>
       </div>
-      {disabled && !active && (
-        <p className="log-recording-card-disabled-reason" role="status">{actionTitle}</p>
-      )}
     </section>
   );
 }, areLogRecordingCardPropsEqual);

@@ -5,7 +5,6 @@
   --height: min(84vh, 720px);
   --max-height: 84vh;
   --border-radius: 24px;
-  --box-shadow: 0 28px 90px rgba(0, 0, 0, 0.48);
   color: #f3f8fa;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
 }
@@ -123,7 +122,6 @@
   border-radius: 16px;
   background: rgba(13, 30, 41, 0.86);
   border-color: rgba(151, 190, 204, 0.16);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
 }
 
 .ble-modal ion-card-header {
@@ -177,7 +175,7 @@
   --background-hover: #effffc;
   --background-activated: #c9f3eb;
   --color: #09272c;
-  --box-shadow: 0 14px 30px rgba(0, 0, 0, 0.22);
+  --box-shadow: none;
   font-weight: 760;
   letter-spacing: 0;
 }
@@ -281,7 +279,7 @@
   color: #10212b;
 }
 
-.ble-modal-light :is(ion-item p, ion-label p, .ble-instruction, .device-id, .ble-build-info) {
+.ble-modal-light :is(ion-item p, ion-label p, .ble-instruction, .ble-device-serial, .ble-build-info) {
   color: #526b77;
 }
 

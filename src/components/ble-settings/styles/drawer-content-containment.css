@@ -234,3 +234,8 @@
     display: grid;
   }
 }
+
+/* Keep focus from triggering iPhone input zoom. Leave user zoom available. */
+.ble-settings-drawer .ble-settings-detail :is(ion-input, input[type="search"], select, textarea) {
+  font-size: max(16px, 1rem);
+}

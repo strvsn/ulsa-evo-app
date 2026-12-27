@@ -8,7 +8,8 @@ export interface WebBleCardLogDetailNotification {
 
 export const startWebBleCardLogDetailNotification = async (
   characteristic: BluetoothRemoteGATTCharacteristic,
-  callback: (status: CardLogDetailStatus) => void
+  callback: (status: CardLogDetailStatus) => void,
+  subscribe: () => Promise<unknown>
 ): Promise<WebBleCardLogDetailNotification | null> => {
   if (!characteristic.properties.notify) return null;
 
@@ -24,7 +25,7 @@ export const startWebBleCardLogDetailNotification = async (
 
   try {
     characteristic.addEventListener('characteristicvaluechanged', handler);
-    await characteristic.startNotifications();
+    await subscribe();
     return { characteristic, handler };
   } catch (error) {
     characteristic.removeEventListener('characteristicvaluechanged', handler);

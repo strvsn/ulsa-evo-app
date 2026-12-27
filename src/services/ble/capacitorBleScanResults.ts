@@ -2,6 +2,7 @@ import type { BLEDevice as AppBLEDevice } from './IBLEAdapter';
 import { parseNodeIdFromName, parseNodeIdFromServiceData } from './bleDataParser';
 import { normalizeUlsaEvoDeviceName } from './deviceIdentity';
 import { logBLEDebug } from './bleLogger';
+import { routingIdFromServiceData } from '../nfc/routing';
 
 interface CapacitorBleScanResult {
   device?: { deviceId: string; name?: string | null };
@@ -39,6 +40,15 @@ const parseAdvertisedNodeId = (
   return parseNodeIdFromName(name);
 };
 
+const parseAdvertisedRoutingId = (serviceData: Record<string, DataView> | undefined): string | undefined => {
+  for (const [uuid, data] of Object.entries(serviceData ?? {})) {
+    if (uuid.toLowerCase().replaceAll('-', '').includes('181a')) {
+      return routingIdFromServiceData(data) ?? undefined;
+    }
+  }
+  return undefined;
+};
+
 /** Converts one native advertisement into the shared device-list contract. */
 export const normalizeCapacitorBleScanResult = (
   result: CapacitorBleScanResult
@@ -47,10 +57,14 @@ export const normalizeCapacitorBleScanResult = (
 
   const receivedName = result.localName ?? result.device.name ?? null;
   const nodeId = parseAdvertisedNodeId(result.serviceData, receivedName);
+  const routingId = parseAdvertisedRoutingId(result.serviceData);
   return {
     deviceId: result.device.deviceId,
     name: normalizeUlsaEvoDeviceName(receivedName, nodeId),
     rssi: result.rssi,
     nodeId,
+    // Include undefined so a later legacy/short advertisement clears a cached
+    // route for the same local device rather than reusing stale scan data.
+    routingId,
   };
 };

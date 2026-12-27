@@ -1,6 +1,7 @@
 import type { BLECapabilitiesStatus, DeviceHealthStatus, DeviceInfo, DeviceModeStatus, DeviceResetStatus, DeviceResetTarget, LEDBrightnessStatus, LEDWindReactiveConfig, LEDWindReactiveStatus, Stm32FirmwareVersionStatus, } from '../../types/ble';
 import { UserDevicePanel } from './UserDevicePanel';
 export type DevicePanelProps = {
+    webBluetooth?: boolean;
     section?: 'firmware' | 'measurement';
     isUpsideDown: boolean;
     isConnected: boolean;

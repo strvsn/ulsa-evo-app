@@ -63,6 +63,15 @@ const hideInitialFirmwareOnboarding = (window: Window) => {
   window.localStorage.setItem(INITIAL_FIRMWARE_ONBOARDING_STORAGE_KEY, 'hidden')
 }
 
+const disableWebSerial = (window: Window) => {
+  Object.defineProperty(window.navigator, 'serial', { configurable: true, value: undefined })
+}
+
+const showBleOnlyDashboard = (window: Window) => {
+  hideInitialFirmwareOnboarding(window)
+  disableWebSerial(window)
+}
+
 const installIPadSafeArea = (window: Window) => {
   hideInitialFirmwareOnboarding(window)
   const rootStyle = window.document.documentElement.style
@@ -186,10 +195,61 @@ describe('Dashboard', () => {
     })
   })
 
+  it('aligns the dashboard header buttons and cards across widths and display rotation', () => {
+    const assertAlignedEdges = (slide: string, safeEdge = 0, flipped = false) => {
+      cy.get('[data-testid="dashboard-shell"]').should(($shell) => {
+        const bounds = (selector: string) => $shell.find(selector)[0].getBoundingClientRect()
+        const status = bounds('.status-card')
+        const log = bounds('.log-recording-card')
+        const activeSlide = bounds(`.swiper-slide-active ${slide}`)
+        const metrics = bounds('.metrics-grid')
+        const menu = bounds('.settings-menu-button')
+        const flip = bounds('.flip-button')
+        for (const [name, rect] of [['log', log], ['slide', activeSlide], ['metrics', metrics]] as const) {
+          expect(rect.left, `${name} left edge`).to.be.closeTo(status.left, 0.75)
+          expect(rect.right, `${name} right edge`).to.be.closeTo(status.right, 0.75)
+        }
+        expect(flipped ? menu.right : menu.left, 'menu at its card edge')
+          .to.be.closeTo(flipped ? status.right : status.left, 0.75)
+        expect(flipped ? flip.left : flip.right, 'flip at its card edge')
+          .to.be.closeTo(flipped ? status.left : status.right, 0.75)
+        expect(status.left, 'left-side clearance').to.be.at.least(safeEdge - 0.75)
+        expect($shell[0].getBoundingClientRect().right - status.right, 'right-side clearance')
+          .to.be.at.least(safeEdge - 0.75)
+      })
+    }
+
+    for (const [width, height] of [[320, 852], [393, 852], [744, 1133], [852, 393], [1376, 1032], [1600, 980]]) {
+      cy.viewport(width, height)
+      cy.visit('/dashboard', {
+        onBeforeLoad(window) {
+          hideInitialFirmwareOnboarding(window)
+          if (width === 852) {
+            window.document.documentElement.style.setProperty('--ion-safe-area-left', '44px')
+            window.document.documentElement.style.setProperty('--ion-safe-area-right', '12px')
+          }
+        },
+      })
+      const safeEdge = width === 852 ? 44 : 0
+      assertAlignedEdges('.gauge-card-main', safeEdge)
+      if (width === 852) {
+        cy.get('.flip-button').click()
+        cy.get('ion-app').should('have.class', 'app-manual-upside-down')
+        assertAlignedEdges('.gauge-card-main', safeEdge, true)
+      }
+      if (width === 744) {
+        cy.get('[aria-label="次のカルーセルを表示"]').click()
+        cy.get('.swiper-slide-active .gauge-card-main').should('not.have.class', 'wind-rose-card')
+        cy.get('[aria-label="次のカルーセルを表示"]').click()
+        assertAlignedEdges('.chart-card-slide')
+      }
+    }
+  })
+
   it('aligns BLE/log identities and keeps every log control separate at phone widths', () => {
     for (const width of [320, 360, 375, 393, 430]) {
       cy.viewport(width, 852)
-      cy.visit('/dashboard', { onBeforeLoad: hideInitialFirmwareOnboarding })
+      cy.visit('/dashboard', { onBeforeLoad: showBleOnlyDashboard })
 
       cy.get('.status-card').should('be.visible')
       cy.get('.log-recording-card').should('be.visible')
@@ -259,10 +319,11 @@ describe('Dashboard', () => {
           const destinationLabels = Array.from(
             $log[0].querySelectorAll<HTMLElement>('.log-recording-card-destination-label'),
           )
-          expect(destinationLabels.map((label) => label.textContent?.trim())).to.deep.equal([
-            'カード内保存',
-            'アプリ内保存',
-          ])
+          expect(destinationLabels.map((label) => label.textContent?.trim())).to.deep.equal(['カード', 'アプリ'])
+          // The full destination names are retained on the buttons for screen readers.
+          expect(destinationLabels.map((label) =>
+            label.closest('button')?.getAttribute('aria-label')?.split(': ')[0],
+          )).to.deep.equal(['カード内保存', 'アプリ内保存'])
           destinationLabels.forEach((label) => {
             expect(label.scrollWidth, `${width}px ${label.textContent} overflow`)
               .to.be.at.most(label.clientWidth + 1)
@@ -274,7 +335,7 @@ describe('Dashboard', () => {
 
   it('fully restores the dashboard after closing the BLE connection modal', () => {
     cy.viewport(393, 852)
-    cy.visit('/dashboard', { onBeforeLoad: hideInitialFirmwareOnboarding })
+    cy.visit('/dashboard', { onBeforeLoad: showBleOnlyDashboard })
 
     cy.get('.status-card')
       .should('be.visible')
@@ -297,17 +358,53 @@ describe('Dashboard', () => {
       .and('not.be.disabled')
   })
 
-  it('fully restores the dashboard after closing the first-run firmware modal', () => {
-    cy.viewport(393, 852)
+  it('guides Android browsers without Bluetooth before setup consent', () => {
+    cy.viewport(360, 740)
     cy.visit('/dashboard', {
       onBeforeLoad(window) {
+        window.localStorage.removeItem(INITIAL_FIRMWARE_ONBOARDING_STORAGE_KEY)
+        Object.defineProperty(window.navigator, 'bluetooth', { configurable: true, value: undefined })
+        Object.defineProperty(window.navigator, 'userAgent', {
+          value: 'Mozilla/5.0 (Linux; Android 17; Pixel) Chrome/156.0 Mobile Safari/537.36',
+        })
+      },
+    })
+    cy.get('ion-modal.initial-firmware-setup-modal').should('have.class', 'show-modal')
+      .and('not.contain.text', 'iPhone').and('not.contain.text', 'iOS')
+    cy.contains('h2', 'Chromeで開いてください').should('be.visible')
+    cy.get('.initial-setup-consent-list').should('not.exist')
+    cy.contains('ion-button', 'インストールを始める').should('not.exist')
+    cy.get('[aria-label="初回セットアップを閉じる"]').click()
+    cy.get('ion-modal.initial-firmware-setup-modal').should('not.have.class', 'show-modal')
+  })
+
+  it('fully restores the dashboard after closing the first-run firmware modal', () => {
+    cy.viewport(393, 852)
+    // The browser capability must remain the same across cy.reload().
+    cy.on('window:before:load', disableWebSerial)
+    cy.visit('/dashboard', {
+      onBeforeLoad(window) {
+        Object.defineProperty(window.navigator, 'bluetooth', { configurable: true, value: {} })
         window.localStorage.removeItem(INITIAL_FIRMWARE_ONBOARDING_STORAGE_KEY)
       },
     })
 
     cy.get('ion-modal.initial-firmware-setup-modal').should('have.class', 'show-modal')
     cy.get('ion-modal.initial-firmware-setup-modal h2')
-      .should('have.text', 'アプリ接続にはファームウェア更新が必要です')
+      .should('have.text', 'デモファームウェアを導入')
+    cy.contains('.initial-setup-routes button', 'Wi-Fiで導入').should('be.visible')
+    cy.contains('.initial-setup-routes a', 'PCでUSB書き込み').should('be.visible')
+      .and('have.attr', 'href', 'https://ulsa-evo.strvsn.net/manual/app-installation/#usb-write')
+    cy.get('.initial-setup-product-image').should('be.visible').and(($photo) => {
+      const image = $photo[0] as HTMLImageElement
+      const frame = image.parentElement!.getBoundingClientRect()
+      const bounds = image.getBoundingClientRect()
+      expect(image.naturalWidth).to.equal(920)
+      expect(image.naturalHeight).to.equal(1080)
+      expect(bounds.height).to.be.greaterThan(40)
+      expect(bounds.height).to.be.closeTo(frame.height, 1)
+      expect(bounds.width).to.be.closeTo(frame.width, 1)
+    })
     cy.get('.initial-setup-intro-copy').should('have.css', 'text-align', 'center')
     cy.get('.initial-setup-consent-list').should('have.css', 'text-align', 'left')
     cy.get('.initial-setup-consent-item').should('have.length', 4)
@@ -328,10 +425,11 @@ describe('Dashboard', () => {
     cy.intercept('GET', '**/api/firmware/releases', {
       statusCode: 503,
       body: { error: 'Test firmware catalog unavailable' },
-    });
+    }).as('failedCatalog')
     cy.viewport(393, 852)
     cy.visit('/dashboard', {
       onBeforeLoad(window) {
+        Object.defineProperty(window.navigator, 'bluetooth', { configurable: true, value: {} })
         window.localStorage.removeItem(INITIAL_FIRMWARE_ONBOARDING_STORAGE_KEY)
       },
     })
@@ -343,7 +441,13 @@ describe('Dashboard', () => {
     cy.get('.initial-setup-hide-checkbox input').check({ force: true })
     cy.contains('ion-button', 'インストールを始める').click()
 
-    cy.contains('h2', '更新データを準備しています').should('be.visible')
+    cy.contains('h2', '更新データを準備できませんでした').should('be.visible')
+    cy.contains('配布情報の取得に失敗しました').should('be.visible')
+    cy.wait('@failedCatalog')
+    cy.contains('ion-button', 'もう一度試す').should('not.have.attr', 'disabled')
+    cy.contains('ion-button', 'もう一度試す').click()
+    cy.wait('@failedCatalog')
+    cy.contains('配布情報の取得に失敗しました').should('be.visible')
     cy.window().its('localStorage').invoke('getItem', INITIAL_FIRMWARE_ONBOARDING_STORAGE_KEY).should('eq', 'hidden')
     cy.reload()
     cy.get('ion-modal.initial-firmware-setup-modal').should('not.have.class', 'show-modal')

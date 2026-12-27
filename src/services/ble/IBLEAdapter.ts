@@ -14,6 +14,7 @@ export interface BLEDevice {
     name: string | null;
     rssi?: number;
     nodeId?: number;
+    routingId?: string;
 }
 export interface NotificationStartResult {
     required: {
@@ -24,13 +25,12 @@ export interface NotificationStartResult {
     optional: {
         soundSpeed: boolean;
         headingSpeed: boolean;
-        windAxisSpeeds: boolean;
         sensorStatus: boolean;
     };
     startedCount: number;
 }
 export type StandardSensorField = 'windDirection' | 'windSpeed' | 'temperature';
-export type SensorFieldName = StandardSensorField | 'soundSpeed' | 'headingSpeed' | 'windAxisSpeeds' | 'sensorStatus';
+export type SensorFieldName = StandardSensorField | 'soundSpeed' | 'headingSpeed' | 'sensorStatus';
 export interface SensorNotificationEvent {
     changedField: SensorFieldName;
     latestSnapshot: SensorData;
@@ -42,19 +42,25 @@ export interface BLEParseErrorStats {
 }
 export type SensorStatusCallback = (status: Pick<SensorData, 'nodeId' | 'sensorStatus' | 'statusProtocolVersion' | 'statusFlags' | 'serviceStatus' | 'activeCause' | 'ntcReadingStatus'>) => void;
 export interface IBLEAdapter {
+    readonly optionalReadScheduling?: 'serial' | 'parallel';
+    getShippingReport(isCurrent?: () => boolean): Promise<import('../../types/shippingReport').ShippingReport | null>;
     initialize(): Promise<void>;
     scanAndSelect(): Promise<BLEDevice | null>;
-    scanDevices?(onDeviceFound?: (device: BLEDevice) => void): Promise<BLEDevice[]>;
+    scanDevices?(onDeviceFound?: (device: BLEDevice) => void, stopAfterRoutingId?: string): Promise<BLEDevice[]>;
     stopScan?(): Promise<void>;
-    connect(deviceId: string, onDisconnect?: () => void): Promise<void>;
+    readLinkHistory?(): Promise<DataView | null>;
+    repairField?: (field: StandardSensorField, current: () => boolean) => Promise<void>;
+    connect(deviceId: string, onDisconnect?: (nativeCode?: string) => void): Promise<void>;
     identifyDevice(deviceId: string): Promise<void>;
     disconnect(): Promise<void>;
+    captureConnection?(deviceId: string): () => boolean;
     getConnectionState(): BLEConnectionState;
     readConnectedRssi?(): Promise<number | null>;
     startSensorNotifications(callback: (event: SensorNotificationEvent) => void, onSensorStatus?: SensorStatusCallback): Promise<NotificationStartResult>;
     stopSensorNotifications(): Promise<void>;
     getParseErrorStats(): BLEParseErrorStats;
     getDeviceInfo(): Promise<DeviceInfo>;
+    getProductSerialNumber?(): Promise<string | null>;
     getStm32FirmwareVersion(): Promise<Stm32FirmwareVersionStatus | null>;
     getSampleMetadataStatus(): Promise<SampleMetadataStatus | null>;
     getDeviceHealthStatus(): Promise<DeviceHealthStatus | null>;

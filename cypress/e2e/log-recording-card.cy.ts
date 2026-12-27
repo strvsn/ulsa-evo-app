@@ -35,7 +35,11 @@ describe('log recording card layout', () => {
       });
       cy.get('.log-recording-card-destination.is-selected.is-disabled')
         .should('have.attr', 'aria-pressed', 'true');
-      cy.get('.log-recording-card-disabled-reason').should('contain', 'カードが検出されていません');
+      cy.get('.log-recording-card-disabled-reason').should('not.exist');
+      cy.get('.log-recording-card-destination.is-selected .log-recording-card-destination-label')
+        .should('have.text', 'カードなし').then(([label]) => {
+          expect(label.scrollWidth).to.be.at.most(label.clientWidth + 1);
+        });
     }
   });
 });

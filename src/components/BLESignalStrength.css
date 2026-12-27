@@ -34,14 +34,16 @@
 }
 
 .ble-signal-strength-bar[data-active='true'] {
-  opacity: 0.9;
+  /* Bright cyan from the radial wind gauge (0.5 m/s). */
+  background: #00d9ff;
+  opacity: 1;
 }
 
 .connection-signal-strength {
   grid-column: 1;
   grid-row: 1;
   align-self: center;
-  color: var(--instrument-text-primary);
+  color: var(--instrument-text-secondary, currentColor);
 }
 
 .ble-device-signal {

@@ -1,5 +1,18 @@
 import type { WindowedChartData } from './lineChartData';
 
+// Keep statistics and exports free of sentinel points. Disable downsampling only
+// on broken lines so that LTTB cannot discard the null between two observations.
+export const plotValues = ({ data, breaks }: WindowedChartData) => {
+  if (!breaks?.size && data.length !== 1) return { data };
+  const points: (number[] | { value: number[]; symbol: string; symbolSize: number })[] = [];
+  data.forEach((value, i) => {
+    if (breaks?.has(i)) points.push([value[0], NaN]);
+    const single = (!i || breaks?.has(i)) && (i === data.length - 1 || breaks?.has(i + 1));
+    points.push(single ? { value, symbol: 'circle', symbolSize: 5 } : value);
+  });
+  return breaks?.size ? { data: points, sampling: 'none', connectNulls: false, showSymbol: true } : { data: points };
+};
+
 type WindowedSeries = {
   key: string;
   name: string;
@@ -17,7 +30,7 @@ export const buildWindSpeedChartSeries = (
     ? {
       ...baseSeriesOption,
       yAxisIndex: 0,
-      data: series.windowedData.data,
+      ...plotValues(series.windowedData),
     }
     : {
       name: series.name,
@@ -27,7 +40,7 @@ export const buildWindSpeedChartSeries = (
       sampling: 'lttb',
       yAxisIndex: 0,
       lineStyle: { color: series.color, width: 1.8 },
-      data: series.windowedData.data,
+      ...plotValues(series.windowedData),
     });
 
 export const buildTemperatureChartSeries = (
@@ -39,7 +52,7 @@ export const buildTemperatureChartSeries = (
     ? {
       ...baseSeriesOption,
       yAxisIndex: 0,
-      data: series.windowedData.data,
+      ...plotValues(series.windowedData),
     }
     : {
       name: series.name,
@@ -50,5 +63,5 @@ export const buildTemperatureChartSeries = (
       yAxisIndex: 0,
       connectNulls: false,
       lineStyle: { color: series.color, width: 1.8, type: 'dashed' },
-      data: series.windowedData.data,
+      ...plotValues(series.windowedData),
     });

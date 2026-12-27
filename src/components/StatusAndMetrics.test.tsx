@@ -390,7 +390,8 @@ describe('dashboard status displays', () => {
     );
 
     expect(screen.getByText('LIVE')).toBeInTheDocument();
-    expect(screen.getByText('ULSA EVO #1 データ受信中')).toBeInTheDocument();
+    expect(screen.getByText('ULSA EVO #1')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('ULSA EVO #1 データ受信中');
     expect(screen.queryByText('接続済み')).not.toBeInTheDocument();
 
     rerender(
@@ -404,7 +405,7 @@ describe('dashboard status displays', () => {
     );
 
     expect(screen.getByText('データ待ち')).toBeInTheDocument();
-    expect(screen.getByText('ULSA EVO #1 のデータを待機中')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('ULSA EVO #1 のデータを待機中');
     expect(screen.queryByText('LIVE')).not.toBeInTheDocument();
   });
 
@@ -423,7 +424,7 @@ describe('dashboard status displays', () => {
     expect(renderPerfStats.recordPerfEvent).toHaveBeenCalledWith('StatusCard.render');
     expect(renderPerfStats.recordPerfEvent).toHaveBeenCalledTimes(1);
     expect(screen.getByText('データ待ち')).toBeInTheDocument();
-    expect(screen.getByText('ULSA EVO #1 のデータを待機中')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('ULSA EVO #1 のデータを待機中');
     expect(screen.getByLabelText('BLE電波強度: 非常に良好')).toHaveAttribute('data-level', '4');
     expect(document.querySelector('.connection-icon.lucide-radio-tower')).not.toBeInTheDocument();
     expect(document.querySelector('.lucide-bluetooth')).not.toBeInTheDocument();
@@ -452,6 +453,6 @@ describe('dashboard status displays', () => {
 
     expect(renderPerfStats.recordPerfEvent).toHaveBeenCalledTimes(2);
     expect(screen.getByText('データ停止')).toBeInTheDocument();
-    expect(screen.getByText('ULSA EVO #1 からのデータが停止しています')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('ULSA EVO #1 からのデータが停止しています');
   });
 });

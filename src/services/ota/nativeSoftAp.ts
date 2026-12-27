@@ -46,7 +46,7 @@ export const connectToEsp32SoftAp = async (
       ssid: session.ssid,
       connected: false,
       reason: 'unsupported',
-      message: 'Wi-Fi自動接続はiPhone／iPadで利用できます。MacではWi-Fiメニューから接続してください。',
+      message: 'MacではWi-Fiメニューから手動で接続してください。',
     };
   }
 

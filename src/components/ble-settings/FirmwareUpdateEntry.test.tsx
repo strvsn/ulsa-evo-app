@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { FirmwareStatusContext } from './firmwareStatusContext';
 import { FirmwareUpdateEntry } from './FirmwareUpdateEntry';
 
 const renderEntry = (target: 'ESP32' | 'STM32') => render(
@@ -100,4 +101,20 @@ describe('FirmwareUpdateEntry', () => {
     expect(screen.getByText('2026/09/05')).toBeInTheDocument();
     expect(screen.getByText('変更内容は登録されていません。')).toBeInTheDocument();
   });
+});
+
+it('keeps optional firmware controls collapsed and flags an older selection', () => {
+  const current = { state: 'current' as const, installedVersion: '1.0.4', availableVersion: null };
+  const open = vi.fn();
+  render(<FirmwareStatusContext.Provider value={{ esp32: current, stm32: current }}>
+    <FirmwareUpdateEntry target="STM32" description="計測機能" releases={[{ id: 'a', label: 'v1.0.1' }]}
+      selectedRelease={{ version: '1.0.1' }} selectedId="a" onSelect={vi.fn()} disabled={false}
+      busy={false} onOpen={open} onReload={vi.fn()} />
+  </FirmwareStatusContext.Provider>);
+  expect(screen.getByText(/本体 v1.0.4/)).toHaveTextContent('v1.0.1');
+  expect(screen.getByText('更新を準備')).not.toBeVisible();
+  fireEvent.click(screen.getByText('別のバージョンを選ぶ'));
+  expect(screen.getByText('更新を準備')).toBeVisible();
+  expect(screen.getByRole('alert')).toHaveTextContent('古い');
+  expect(open).not.toHaveBeenCalled();
 });

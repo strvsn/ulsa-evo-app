@@ -4,40 +4,41 @@ import type { BLEPlatformInfo } from '../../services/ble';
 import {
   readEsp32OtaHttpStatus,
   uploadEsp32Firmware,
+  Esp32UploadRejected,
   type Esp32OtaHttpStatus,
   type Esp32OtaSession,
   type Esp32OtaUploadProgress,
 } from '../../services/ota/esp32OtaTransfer';
-import {
-  downloadEsp32FirmwareRelease,
-  fetchEsp32FirmwareReleases,
-  type Esp32FirmwareReleaseOption,
-} from '../../services/ota/firmwareReleaseCatalog';
+import { downloadEsp32FirmwareRelease } from '../../services/ota/firmwareReleaseCatalog';
+import { useEsp32ReleaseCatalog } from './useEsp32ReleaseCatalog';
 import {
   connectToEsp32SoftAp,
   connectToInitialSoftApWithTimeout,
   describeNativeSoftApJoinFailure,
   isNativeSoftApJoinAvailable,
-  probeInitialPortalFromIos,
   removeEsp32SoftApConfiguration,
   shouldRetryNativeSoftApJoin,
   type NativeSoftApJoinResult,
 } from '../../services/ota/nativeSoftAp';
-import { inspectEsp32FirmwareArtifact, verifyDemoFirmwareArtifact } from '../../services/ota/esp32FirmwareIdentity';
+import { verifyDemoFirmwareArtifact, verifyLegacyFirmwareArtifact } from '../../services/ota/esp32FirmwareIdentity';
 import {
   createInitialDemoClientNonce,
   INITIAL_DEMO_SOFT_AP,
-  isInitialDemoWebFallbackAvailable,
 } from '../../services/ota/initialDemoOta';
+import { isInitialDemoWebFallbackAvailable, unavailableBrowserHelp } from '../../services/ble/platformDetector';
+import { useWebEsp32Check } from './useWebEsp32Check';
 import { OtaPanelView } from './OtaPanelView';
 import { InitialFirmwareSetupWizardView } from './InitialFirmwareSetupWizardView';
 import {
   canContinueAfterActivatePortal,
   describeCachedFirmware,
+  matchesCachedFirmware,
+  requiresDemoIdentity,
   describeOtaResult,
   getFirmwareCatalogErrorMessage,
   isPhysicalAuthorizationPending,
   isPortalStatusReadyForSession,
+  nativePortalBlockReason,
   portalStatusSsidMatchesSession,
   toSession,
   wait,
@@ -45,9 +46,16 @@ import {
   type OtaConnectionPhase,
 } from './otaPanelHelpers';
 import { confirmLegacyOtaMigration, resolveOtaAuthorization } from './otaAuthorizationFlow';
-import { InitialSessionClaimHttpError, waitForInitialDemoSession } from './initialDemoSessionClaim';
+import { claimNativeInitialSession } from './initialDemoSessionClaim';
+import type { DemoFirmwareIdentityExpectation } from '../../hooks/ble/types';
+import { installedDemoVerificationError } from './firmwareUpdateError';
+import { beginEsp32Transfer, finishEsp32Transfer } from './esp32TransferGuard';
+import { Esp32TransferRecovery } from './Esp32TransferRecovery';
+import { useEsp32TransferRecovery } from './useEsp32TransferRecovery';
 
 type OtaPanelProps = {
+  productSerial?: string;
+  deviceId?: string;
   presentation?: 'settings' | 'initialSetup';
   initialGuideOpen?: boolean;
   initialGuideDefaultHidden?: boolean;
@@ -60,11 +68,7 @@ type OtaPanelProps = {
   platformInfo: BLEPlatformInfo | null;
   onRefreshOtaControlStatus: () => Promise<void>;
   onWriteOtaControl: (op: OtaControlOp) => Promise<OtaControlStatus | null>;
-  onVerifyInstalledDemo?: (expected: {
-    version: string;
-    revision: number;
-    commit: string;
-  }) => Promise<void>;
+  onVerifyInstalledDemo?: (expected: DemoFirmwareIdentityExpectation) => Promise<void>;
 };
 
 type OtaPanelMessage = {
@@ -93,11 +97,8 @@ export const OtaPanel = ({
   platformInfo,
   onRefreshOtaControlStatus,
   onWriteOtaControl,
-  onVerifyInstalledDemo,
+  onVerifyInstalledDemo, productSerial, deviceId,
 }: OtaPanelProps) => {
-  const [firmwareReleases, setFirmwareReleases] = useState<Esp32FirmwareReleaseOption[]>([]);
-  const [selectedReleaseId, setSelectedReleaseId] = useState<string | null>(null);
-  const [firmwareCatalogBusy, setFirmwareCatalogBusy] = useState(false);
   const [firmwareDownloadBusy, setFirmwareDownloadBusy] = useState(false);
   const [cachedFirmware, setCachedFirmware] = useState<CachedFirmware | null>(null);
   const [uploadProgress, setUploadProgress] = useState<Esp32OtaUploadProgress | null>(null);
@@ -116,24 +117,50 @@ export const OtaPanel = ({
   const [initialTransferComplete, setInitialTransferComplete] = useState(false);
   const [initialSession, setInitialSession] = useState<Esp32OtaSession | null>(null);
   const [updateComplete, setUpdateComplete] = useState(false);
-  const uploadInFlightRef = useRef(false);
+  const target = useRef<{ productSerial?: string; deviceId?: string }>({});
+  const [recovered, setRecovered] = useState(false);
   const [initialClientNonce] = useState(createInitialDemoClientNonce);
   const bleSession = useMemo(() => toSession(otaControlStatus), [otaControlStatus]);
-  const session = initialSession ?? bleSession;
+  const web = platformInfo?.adapterType === 'WebBluetooth';
+  const pending = useEsp32TransferRecovery({
+    web, verify: onVerifyInstalledDemo,
+    complete: () => {
+      setRecovered(true);
+      if (presentation === 'initialSetup') setInitialSetupComplete(true);
+      else setUpdateComplete(true);
+    },
+    reset: () => {
+      setMessage(null);
+      setInitialSession(null);
+      setConnectionPhase('idle');
+      setUpdateNetworkReady(false);
+      setCachedFirmware(null);
+      setUploadProgress(null);
+    },
+  });
+  const recovery = transferBusy ? null : pending;
+  const initialSetupSupported = platformInfo?.adapterType === 'Capacitor' ||
+    (web && isInitialDemoWebFallbackAvailable());
+  const { firmwareReleases, selectedReleaseId, setSelectedReleaseId, firmwareCatalogBusy, loadFirmwareReleases } =
+    useEsp32ReleaseCatalog(!recovery && !recovered && (presentation !== 'initialSetup' || (initialGuideOpen && initialSetupSupported)), setMessage);
+  const check = useWebEsp32Check({
+    active: web && !recovery && (presentation !== 'initialSetup' || initialGuideOpen),
+    initial: initialSetupMode, nonce: initialClientNonce, session: initialSetupMode ? null : bleSession,
+    firmware: cachedFirmware, release: selectedReleaseId,
+  });
+  const session = web ? check.session ?? (initialSetupMode ? null : bleSession) : initialSession ?? bleSession;
+  const displayMessage = web && !transferBusy && check.error && !updateComplete && !initialTransferComplete
+    ? alertMessage(check.error) : message;
   const otaSupported = capabilitiesStatus?.otaControl !== false;
   const selectedRelease = useMemo(
     () => firmwareReleases.find((release) => release.id === selectedReleaseId) ?? null,
     [firmwareReleases, selectedReleaseId]
   );
-  const selectedFirmwareReady = Boolean(
-    selectedRelease && cachedFirmware?.releaseId === selectedRelease.id
-  );
+  const selectedFirmwareReady = matchesCachedFirmware(cachedFirmware, selectedRelease, initialSetupMode);
   const autoJoinAvailable = platformInfo?.adapterType === 'Capacitor' && isNativeSoftApJoinAvailable();
-  const initialSetupSupported = platformInfo?.adapterType === 'Capacitor' ||
-    isInitialDemoWebFallbackAvailable();
-  const networkReady = updateNetworkReady;
+  const networkReady = web ? check.ready : updateNetworkReady;
   const canDownloadFirmware = Boolean(
-    selectedRelease &&
+    !pending && !recovered && selectedRelease &&
     (!initialSetupMode || initialSetupSupported) &&
     !firmwareCatalogBusy &&
     !firmwareDownloadBusy &&
@@ -141,7 +168,7 @@ export const OtaPanel = ({
     !transferBusy
   );
   const canStartUpdateNetwork = Boolean(
-    (initialSetupMode || (isConnected && otaSupported)) &&
+    !pending && !recovered && (initialSetupMode || (isConnected && otaSupported)) &&
     selectedFirmwareReady &&
     !otaControlBusy &&
     !firmwareCatalogBusy &&
@@ -150,7 +177,7 @@ export const OtaPanel = ({
     !transferBusy
   );
   const canUpload = Boolean(
-    session &&
+    !pending && !recovered && session &&
     selectedFirmwareReady &&
     networkReady &&
     !connectionFlowBusy &&
@@ -158,35 +185,13 @@ export const OtaPanel = ({
     !wifiJoinBusy
   );
 
-  const loadFirmwareReleases = useCallback(async () => {
-    setFirmwareCatalogBusy(true);
-    try {
-      const releases = await fetchEsp32FirmwareReleases();
-      setFirmwareReleases(releases);
-      setSelectedReleaseId((current) =>
-        releases.some((release) => release.id === current) ? current : releases[0].id
-      );
-      setMessage(null);
-    } catch (error) {
-      setFirmwareReleases([]);
-      setSelectedReleaseId(null);
-      setMessage(alertMessage(getFirmwareCatalogErrorMessage(error)));
-    } finally {
-      setFirmwareCatalogBusy(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void loadFirmwareReleases();
-  }, [loadFirmwareReleases]);
-
-  useEffect(() => {
-    if (!cachedFirmware || cachedFirmware.releaseId === selectedReleaseId) return;
+    if (!cachedFirmware || selectedFirmwareReady) return;
     setCachedFirmware(null);
     setUploadProgress(null);
     setUpdateNetworkReady(false);
-    setUpdateComplete(false);
-  }, [cachedFirmware, selectedReleaseId]);
+    if (!recovered) setUpdateComplete(false);
+  }, [cachedFirmware, selectedFirmwareReady, recovered]);
 
   useEffect(() => {
     if (isConnected && presentation === 'settings') {
@@ -248,11 +253,18 @@ export const OtaPanel = ({
     timeoutSeconds: number
   ): Promise<boolean> => {
     const deadline = Date.now() + timeoutSeconds * 1000;
+    let responded = false;
     startConnectionCountdown(timeoutSeconds);
 
     while (Date.now() <= deadline) {
       try {
         const status = await readPortalStatus(targetSession);
+        responded = true;
+        const blocked = nativePortalBlockReason(status);
+        if (blocked) {
+          setMessage(alertMessage(blocked));
+          return false;
+        }
         if (!portalStatusSsidMatchesSession(status, targetSession)) {
           setMessage(alertMessage(targetSession.sessionOrigin === 'initial_setup'
             ? 'Initialの更新用Wi-Fiを確認できません。本体を緑点滅へ戻し、初回セットアップからやり直してください'
@@ -268,11 +280,13 @@ export const OtaPanel = ({
       await wait(1000);
     }
 
-    setMessage(alertMessage('更新用Wi-Fi接続後もESP32に到達できません。iOSのWi-Fi接続先を確認してください'));
+    setMessage(alertMessage(responded ? '本体が更新を受け付けていません。更新モードを確認してください。'
+      : '更新用Wi-Fi接続後もESP32に到達できません。iOSのWi-Fi接続先を確認してください'));
     return false;
   };
 
   const refreshHttpStatus = async () => {
+    if (web) { setMessage(null); return check.check(); }
     if (!session) return;
     setTransferBusy(true);
     try {
@@ -281,13 +295,13 @@ export const OtaPanel = ({
       if (!portalStatusSsidMatchesSession(status, session)) {
         setUpdateNetworkReady(false);
         setMessage(alertMessage('ESP32の更新用Wi-Fi名が接続情報と一致しません。BLE接続からやり直してください'));
-      } else if (isPortalStatusReadyForSession(status, session)) {
+      } else if (isPortalStatusReadyForSession(status, session) && !nativePortalBlockReason(status)) {
         setUpdateNetworkReady(true);
         setConnectionPhase('done');
         setMessage(statusMessage('更新用Wi-Fi接続を確認しました'));
       } else {
         setUpdateNetworkReady(false);
-        setMessage(alertMessage('ESP32には到達しましたが、更新用Wi-Fiが起動中ではありません'));
+        setMessage(alertMessage(nativePortalBlockReason(status) ?? '本体が更新を受け付けていません。更新モードを確認してください。'));
       }
     } catch (error) {
       setMessage(alertMessage(error instanceof Error ? error.message : 'OTA status取得に失敗しました'));
@@ -332,37 +346,39 @@ export const OtaPanel = ({
   };
 
   const cacheSelectedFirmware = useCallback(async (): Promise<File | null> => {
+    if (initialSetupMode && !initialSetupSupported) {
+      setMessage(alertMessage(unavailableBrowserHelp(true)));
+      return null;
+    }
     if (!selectedRelease) {
       setMessage(alertMessage('先にESP32 firmware releaseを選択してください'));
       return null;
     }
-    if (cachedFirmware?.releaseId === selectedRelease.id) {
+    if (cachedFirmware && matchesCachedFirmware(cachedFirmware, selectedRelease, initialSetupMode)) {
       return cachedFirmware.file;
     }
 
     setFirmwareDownloadBusy(true);
     try {
       setMessage(statusMessage('firmware.binを取得しています'));
-      const file = await downloadEsp32FirmwareRelease(selectedRelease);
-      let identity;
+      let file: File;
       try {
-        identity = await inspectEsp32FirmwareArtifact(file);
+        file = await downloadEsp32FirmwareRelease(selectedRelease);
       } catch (error) {
-        if (initialSetupMode) throw error;
+        throw new Error(getFirmwareCatalogErrorMessage(error, '更新データ'));
       }
-      if (initialSetupMode) {
-        if (!initialSetupSupported) {
-          setMessage(alertMessage('Initialの更新はiOSアプリ、またはLocal Network Access対応Chromiumで実行してください'));
-          return null;
-        }
-        if (selectedRelease.assetName !== 'ulsa-evo-esp32-demo-firmware.bin') {
-          throw new Error('Initialには正式なDemo firmware assetだけを導入できます');
-        }
-        identity = await verifyDemoFirmwareArtifact(
-          file, selectedRelease.firmwareSha256 || ''
-        );
+      const digest = selectedRelease.firmwareSha256 || '';
+      const cached: CachedFirmware = { releaseId: selectedRelease.id, digest, file };
+      if (initialSetupMode || requiresDemoIdentity(selectedRelease)) {
+        cached.identity = await verifyDemoFirmwareArtifact(file, digest);
+      } else {
+        await verifyLegacyFirmwareArtifact(file, digest);
+        cached.checkedLegacyTag = selectedRelease.tagName;
       }
-      setCachedFirmware({ releaseId: selectedRelease.id, file, identity });
+      if (!matchesCachedFirmware(cached, selectedRelease, initialSetupMode)) {
+        throw new Error('更新データの種類または版が配布情報と一致しません。');
+      }
+      setCachedFirmware(cached);
       setMessage(statusMessage('firmware.binを取得しました'));
       return file;
     } catch (error) {
@@ -375,11 +391,13 @@ export const OtaPanel = ({
   }, [cachedFirmware, initialSetupMode, initialSetupSupported, selectedRelease]);
 
   const startUpdateNetwork = async (retryInitialConnection = false) => {
+    if (initialSetupMode && !initialSetupSupported) return;
     if (!selectedFirmwareReady) {
       setMessage(alertMessage('先にfirmware.binを取得してください'));
       return;
     }
     setMessage(null);
+    if (web) check.reset();
     setConnectionFlowBusy(true);
     setUpdateNetworkReady(false);
     setWifiJoinResult(null);
@@ -402,6 +420,10 @@ export const OtaPanel = ({
           cachedFirmware.file, selectedRelease.firmwareSha256 || ''
         );
         setCachedFirmware({ ...cachedFirmware, identity: verifiedIdentity });
+        if (web) {
+          setConnectionPhase('wifi');
+          return;
+        }
         if (!retryInitialConnection) {
           // Initial starts its SoftAP only after the physical button is released.
           // Do not ask iOS to join before the AP has had time to begin advertising.
@@ -422,37 +444,10 @@ export const OtaPanel = ({
             throw new Error(describeNativeSoftApJoinFailure(result, true));
           }
         } else {
-          setMessage(statusMessage('Wi-Fi設定で ULSA-EVO-INITIAL に接続してください。対応Chromiumではローカルネットワークアクセスも許可してください'));
+          setMessage(statusMessage('Wi-Fi設定で ULSA-EVO-INITIAL に接続してください。'));
         }
         setConnectionPhase('wifi');
-        let claimedSession;
-        try {
-          claimedSession = await waitForInitialDemoSession(
-            verifiedIdentity, initialClientNonce, autoJoinAvailable ? 8 : 17
-          );
-        } catch (error) {
-          if (!autoJoinAvailable) throw error;
-          const probe = await probeInitialPortalFromIos();
-          if (probe.reachable) {
-            if (error instanceof Error && /^Initial OTA session応答が/.test(error.message)) {
-              throw new Error('本体がアプリの初回更新方式と異なる応答を返しました。ファームウェアの互換性を確認してください。（診断: 応答形式不一致）');
-            }
-            if (error instanceof InitialSessionClaimHttpError) {
-              const detail = error.status === 404 ? '本体のInitial firmwareがこの初回更新方式に対応していません'
-                : error.status === 409 ? '本体が別の初回更新試行を保持しています'
-                  : '本体がアプリの初回更新要求を受け付けませんでした';
-              throw new Error(`${detail}。（応答番号 ${error.status}）`);
-            }
-            throw new Error('iPhoneから本体の更新ページには到達できますが、アプリ内の初回更新通信に失敗しました。（診断: 本体到達可）');
-          }
-          if (probe.reason === 'portalIdentity' || probe.reason === 'unexpectedResponse') {
-            throw new Error(`本体以外のページから応答がありました。Wi-Fi接続先を確認してください。（応答番号 ${probe.httpStatus ?? 0}）`);
-          }
-          const code = typeof probe.errorCode === 'number' ? `・iOS code ${probe.errorCode}` : '';
-          const reason = probe.reason === 'probeTimeout' ? '確認期限'
-            : probe.reason === 'nativeNetworkError' ? 'iOS通信不可' : '検証機能に応答なし';
-          throw new Error(`iPhoneから本体の更新ページに到達できません。Wi-Fiへの参加状態を確認してください。（診断: ${reason}${code}）`);
-        }
+        const claimedSession = await claimNativeInitialSession(verifiedIdentity, initialClientNonce, autoJoinAvailable);
         setInitialSession(claimedSession);
         const portalReachable = await waitForPortalStatus(claimedSession, 15);
         if (!portalReachable) return;
@@ -462,6 +457,8 @@ export const OtaPanel = ({
         return;
       }
 
+      // BLE information can disappear when switching to the device AP.
+      target.current = { productSerial, deviceId };
       let preparedStatus = otaControlStatus;
       let activeSession = session;
       if (!activeSession || isPhysicalAuthorizationPending(preparedStatus)) {
@@ -511,6 +508,7 @@ export const OtaPanel = ({
         const joined = await joinSoftAp(activeSession);
         if (!joined) return;
       } else {
+        setConnectionPhase('wifi');
         setMessage(statusMessage('更新用Wi-Fiを開始しました。接続後に状態確認を実行してください'));
       }
 
@@ -528,79 +526,96 @@ export const OtaPanel = ({
   };
 
   const upload = async () => {
-    if (uploadInFlightRef.current || updateComplete) return;
+    if (updateComplete || initialTransferComplete || !canUpload) return;
+    if (web && !check.valid()) return;
     if (!session || !selectedRelease || !selectedFirmwareReady || !cachedFirmware) {
       setMessage(alertMessage('SoftAP接続前にfirmware.binを取得してください'));
       return;
     }
-    uploadInFlightRef.current = true;
+    const identity = cachedFirmware.identity;
+    const expected = identity?.profile === 'demo' ? {
+      version: identity.version, revision: identity.revision, commit: identity.commit,
+      ...(initialSetupMode ? { nodeId: session.nodeId ?? httpStatus?.nodeId } : target.current),
+    } : null;
+    const attempt = beginEsp32Transfer({ initial: initialSetupMode, expected }, session);
+    if (!attempt) {
+      setMessage(alertMessage('更新を開始できません。他の更新が進行中でないか、アプリの保存領域が使えるか確認してください。'));
+      return;
+    }
     setTransferBusy(true);
     try {
       setMessage(null);
       setUploadProgress(null);
-      await uploadEsp32Firmware(session, cachedFirmware.file, setUploadProgress);
-      if (initialSetupMode && cachedFirmware.identity) {
+      try {
+        await uploadEsp32Firmware(session, cachedFirmware.file, setUploadProgress);
+      } catch (error) {
+        setUpdateNetworkReady(false);
+        check.reset();
+        finishEsp32Transfer(attempt, error instanceof Esp32UploadRejected ? 'rejected' : 'unknown');
+        return;
+      }
+      if (initialSetupMode && identity) {
         setInitialTransferComplete(true);
-        await removeEsp32SoftApConfiguration(INITIAL_DEMO_SOFT_AP);
+        await removeEsp32SoftApConfiguration(INITIAL_DEMO_SOFT_AP).catch(() => undefined);
         if (onVerifyInstalledDemo && platformInfo?.adapterType === 'Capacitor') {
-          setMessage(statusMessage('転送完了。DemoのBLE起動を確認しています'));
-          await onVerifyInstalledDemo(cachedFirmware.identity);
-          setMessage(statusMessage('Demo firmwareの起動とBLE identityを確認しました'));
-          setInitialSetupComplete(true);
-        } else {
-          setMessage(statusMessage(onVerifyInstalledDemo && platformInfo?.adapterType === 'WebBluetooth'
-            ? '転送済み。ダイアログを閉じ、画面上部の「BLEデバイス」から接続してください'
-            : '転送済み。BLEによるDemo起動確認はこの環境では未完了です'));
+          await verifyDemo(identity);
         }
       } else {
         setUpdateComplete(true);
         setUpdateNetworkReady(false);
-        // Retain upload success even if joinOnce cleanup fails. Reopening the
-        // wizard must never upload a second time.
-        if (autoJoinAvailable) {
-          await removeEsp32SoftApConfiguration(session).catch(() => undefined);
-        }
+        if (autoJoinAvailable) await removeEsp32SoftApConfiguration(session).catch(() => undefined);
         setMessage(statusMessage('転送完了。ESP32を再起動しています'));
       }
-    } catch (error) {
-      setMessage(alertMessage(error instanceof Error ? error.message : 'OTA転送に失敗しました'));
+      finishEsp32Transfer(attempt, 'resolved');
     } finally {
-      uploadInFlightRef.current = false;
       setTransferBusy(false);
     }
   };
 
+  const verifyDemo = async (identity: DemoFirmwareIdentityExpectation) => {
+    if (!onVerifyInstalledDemo) return;
+    setMessage(null);
+    try {
+      await onVerifyInstalledDemo(identity);
+      setInitialSetupComplete(true);
+    } catch (error) {
+      setMessage(alertMessage(installedDemoVerificationError(error, web)));
+    }
+  };
+
   const retryInstalledDemoVerification = async () => {
-    if (!cachedFirmware?.identity || !onVerifyInstalledDemo) return;
+    if (!cachedFirmware?.identity || transferBusy) return;
     setTransferBusy(true);
     try {
-      setMessage(statusMessage('DemoのBLE起動を再確認しています'));
-      await onVerifyInstalledDemo(cachedFirmware.identity);
-      setInitialSetupComplete(true);
-      setMessage(statusMessage('Demo firmwareの起動とBLE identityを確認しました'));
-    } catch (error) {
-      setMessage(alertMessage(error instanceof Error ? error.message : 'DemoのBLE起動を確認できませんでした'));
+      await verifyDemo(cachedFirmware.identity);
     } finally {
       setTransferBusy(false);
     }
   };
+
+  if (recovery) {
+    return <Esp32TransferRecovery view={recovery} initial={presentation === 'initialSetup'}
+      isOpen={initialGuideOpen} onDismiss={onInitialGuideDismiss} />;
+  }
 
   const firmwareStepDetail = firmwareCatalogBusy ? 'Release読込中' : describeCachedFirmware(cachedFirmware, selectedRelease, firmwareDownloadBusy);
 
   if (presentation === 'initialSetup') {
     return <InitialFirmwareSetupWizardView isOpen={initialGuideOpen} defaultHideNextTime={initialGuideDefaultHidden}
-      initialSetupSupported={initialSetupSupported}
+      initialSetupSupported={initialSetupSupported} recovered={recovered}
       {...{ selectedRelease, firmwareCatalogBusy, firmwareDownloadBusy,
-        selectedFirmwareReady, canDownloadFirmware, connectionFlowBusy, connectionPhase,
+        selectedFirmwareReady, canDownloadFirmware, connectionFlowBusy: connectionFlowBusy || check.busy, connectionPhase,
         networkReady, canStartUpdateNetwork, transferBusy, uploadProgress, canUpload,
-        message, autoJoinAvailable }}
+        message: displayMessage, autoJoinAvailable }}
+      canSelectAfterTransfer={Boolean(web && cachedFirmware?.identity && onVerifyInstalledDemo)}
       requiresManualBleConnection={platformInfo?.adapterType === 'WebBluetooth'}
       setupComplete={initialSetupComplete} transferComplete={initialTransferComplete}
+      onReloadCatalog={loadFirmwareReleases}
       onCacheFirmware={() => { void cacheSelectedFirmware(); }} onStartUpdateNetwork={() => { void startUpdateNetwork(); }}
-      onRetryInitialConnection={() => { void startUpdateNetwork(true); }}
+      onRetryInitialConnection={() => { void (web ? refreshHttpStatus() : startUpdateNetwork(true)); }}
       onUpload={() => { void upload(); }} onRetryVerification={() => { void retryInstalledDemoVerification(); }}
       onHideNextTimeChange={onInitialGuideHideNextTimeChange}
-      onDismiss={onInitialGuideDismiss}
+      onDismiss={() => { if (web) check.reset(); onInitialGuideDismiss(); }}
     />;
   }
 
@@ -609,9 +624,10 @@ export const OtaPanel = ({
       <OtaPanelView {...{ isConnected, initialSetupMode, initialSetupSupported, otaSupported,
         selectedFirmwareReady, networkReady, canDownloadFirmware, canStartUpdateNetwork,
         canUpload, firmwareReleases, selectedReleaseId, firmwareCatalogBusy,
-        firmwareDownloadBusy, connectionFlowBusy, transferBusy, connectionPhase,
+        firmwareDownloadBusy, connectionFlowBusy: connectionFlowBusy || check.busy, transferBusy, connectionPhase,
         connectionRemainingSeconds, wifiJoinResult, otaControlStatus, uploadProgress,
-        firmwareStepDetail, session, httpStatus, message, autoJoinAvailable, updateComplete }}
+        firmwareStepDetail, session, httpStatus, message: displayMessage, autoJoinAvailable, updateComplete }}
+      recovered={recovered} webCheck={web} onDismissCheck={web && !transferBusy ? check.reset : undefined}
       onReload={() => { void loadFirmwareReleases(); void onRefreshOtaControlStatus(); }}
       onToggleInitialSetup={() => {
         setInitialSetupMode((current) => !current);

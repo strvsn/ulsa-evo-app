@@ -1,3 +1,4 @@
+import { reportPreferenceWrite } from '../../utils/preferenceNotice';
 import type { LogRecordingMode } from '../../services/browserLog';
 
 export const LOG_RECORDING_MODE_STORAGE_KEY = 'ulsa-evo.log-recording-mode.v1';
@@ -34,8 +35,10 @@ export const storeLogRecordingModePreference = (mode: LogRecordingMode): void =>
 
   try {
     window.localStorage.setItem(LOG_RECORDING_MODE_STORAGE_KEY, mode);
+    reportPreferenceWrite(LOG_RECORDING_MODE_STORAGE_KEY, true);
   } catch {
-    // Private browsing or a storage policy may disable persistence. The visible state still works for this session.
+    reportPreferenceWrite(LOG_RECORDING_MODE_STORAGE_KEY, false);
+    return;
   }
 };
 
@@ -58,12 +61,14 @@ export const readBrowserLogIntervalPreference = (): number => {
 
 export const storeBrowserLogIntervalPreference = (intervalMs: number): boolean => {
   if (!isValidBrowserLogIntervalMs(intervalMs)) return false;
-  if (typeof window === 'undefined') return true;
+  if (typeof window === 'undefined') return false;
 
   try {
     window.localStorage.setItem(BROWSER_LOG_INTERVAL_STORAGE_KEY, String(intervalMs));
+    reportPreferenceWrite(BROWSER_LOG_INTERVAL_STORAGE_KEY, true);
   } catch {
-    // The in-memory value remains usable when persistence is unavailable.
+    reportPreferenceWrite(BROWSER_LOG_INTERVAL_STORAGE_KEY, false);
+    return false;
   }
   return true;
 };

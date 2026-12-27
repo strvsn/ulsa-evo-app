@@ -76,7 +76,7 @@ export const useBLEFirmwareInfoRefresh = ({
           adapter.getDeviceInfo(), OPTIONAL_CONNECTION_TASK_TIMEOUT_MS, 'Device Information',
         );
         if (!current()) return;
-        setDeviceInfo(info);
+        setDeviceInfo((current) => ({ ...info, productSerial: current?.productSerial ?? null }));
         if (!info.firmwareRevision) failures.push('ESP32');
       } catch {
         if (!current()) return;

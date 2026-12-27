@@ -12,6 +12,8 @@ import {
   type WindPipSnapshot,
   type WindPipState,
 } from '../services/nativeWindPip';
+import type { SensorDisplayUpdate } from './ble/types';
+import type { SubscribeUnchangedDisplay } from '../types/sensor';
 import type { WindSpeedUnit } from '../utils/windSpeedConverter';
 import type { WindRoseThemeVariant } from '../components/charts/windRoseTheme';
 
@@ -20,6 +22,7 @@ type UseWindPipOptions = {
   dataState: WindPipDataState;
   windSpeed: number | null;
   windDirection: number;
+  directionAvailable?: boolean;
   temperature: number | null;
   soundSpeed: number | null;
   headingSpeed: number | null;
@@ -31,6 +34,9 @@ type UseWindPipOptions = {
   appLogDetail?: string;
   themeVariant: WindRoseThemeVariant;
   sampleTimestampMs?: number | null;
+  telemetryReceivedAt?: SensorDisplayUpdate['telemetryReceivedAt'];
+  subscribeUnchangedDisplay?: SubscribeUnchangedDisplay;
+  measurementNotice?: string;
   onRestoreRequested?: () => void;
 };
 
@@ -46,6 +52,7 @@ export const useWindPip = ({
   dataState,
   windSpeed,
   windDirection,
+  directionAvailable = true,
   temperature,
   soundSpeed,
   headingSpeed,
@@ -57,6 +64,9 @@ export const useWindPip = ({
   appLogDetail,
   themeVariant,
   sampleTimestampMs = null,
+  telemetryReceivedAt,
+  subscribeUnchangedDisplay,
+  measurementNotice,
   onRestoreRequested,
 }: UseWindPipOptions) => {
   const nativeAvailable = isNativeWindPipAvailable();
@@ -66,8 +76,11 @@ export const useWindPip = ({
     && dataState === 'live'
     && windSpeed !== null
     && Number.isFinite(windSpeed)
-    && Number.isFinite(windDirection);
+    && directionAvailable && Number.isFinite(windDirection);
 
+  const temperatureReceivedAtMs = telemetryReceivedAt?.temperature;
+  const soundSpeedReceivedAtMs = telemetryReceivedAt?.soundSpeed;
+  const headingSpeedReceivedAtMs = telemetryReceivedAt?.headingSpeed;
   const snapshot = useMemo<WindPipSnapshot>(() => ({
     windSpeedMps: hasLiveData ? Math.max(0, windSpeed) : null,
     windDirectionDegrees: hasLiveData ? windDirection : null,
@@ -80,6 +93,8 @@ export const useWindPip = ({
     headingSpeedMps: hasLiveData && headingSpeed !== null && Number.isFinite(headingSpeed)
       ? headingSpeed
       : null,
+    ...(hasLiveData && { temperatureReceivedAtMs, soundSpeedReceivedAtMs, headingSpeedReceivedAtMs }),
+    ...(hasLiveData && measurementNotice && { measurementNotice }),
     windSpeedAverage10mMps: hasLiveData
       && windSpeedAverage10m !== null
       && Number.isFinite(windSpeedAverage10m)
@@ -99,6 +114,10 @@ export const useWindPip = ({
     appLogState,
     dataState,
     hasLiveData,
+    measurementNotice,
+    temperatureReceivedAtMs,
+    soundSpeedReceivedAtMs,
+    headingSpeedReceivedAtMs,
     headingSpeed,
     isConnected,
     sampleTimestampMs,
@@ -177,10 +196,36 @@ export const useWindPip = ({
 
   useEffect(() => {
     if (!nativeAvailable || !state.supported || (!state.active && state.phase !== 'starting')) return;
-    void updateNativeWindPip(snapshot).catch((updateError: unknown) => {
-      if (state.active) setError(updateError instanceof Error ? updateError.message : 'PiP表示を更新できません');
+    const send = (frame: WindPipSnapshot) => {
+      void updateNativeWindPip(frame).catch((updateError: unknown) => {
+        if (state.active) setError(updateError instanceof Error ? updateError.message : 'PiP表示を更新できません');
+      });
+    };
+    send(snapshot);
+    if (!hasLiveData || sampleTimestampMs === null || !subscribeUnchangedDisplay) return;
+    // A constant reading skips React renders. Only renew the existing native
+    // frame when both measurements advanced. No timer or new BLE subscription.
+    let lastSentAt = sampleTimestampMs;
+    return subscribeUnchangedDisplay(({ standardFieldReceivedAt, telemetryReceivedAt: times }, values) => {
+      const { windSpeed: speedAt, windDirection: directionAt } = standardFieldReceivedAt;
+      if (speedAt === undefined || directionAt === undefined) return;
+      const capturedAtMs = Math.min(speedAt, directionAt);
+      if (!Number.isFinite(capturedAtMs) || capturedAtMs - lastSentAt < 1_000) return;
+      // Never attach a new timestamp to an old frame during a pending React commit.
+      if (values.windSpeed !== snapshot.windSpeedMps || values.windDirection === null
+        || values.windDirectionContinuous !== snapshot.windDirectionDegrees
+        || values.temperature !== snapshot.temperatureCelsius || values.soundSpeed !== snapshot.soundSpeedMps
+        || values.headingSpeed !== snapshot.headingSpeedMps
+        || values.windSpeedAverage10m !== snapshot.windSpeedAverage10mMps) return;
+      lastSentAt = capturedAtMs;
+      send({ ...snapshot, capturedAtMs,
+        temperatureReceivedAtMs: times?.temperature,
+        soundSpeedReceivedAtMs: times?.soundSpeed,
+        headingSpeedReceivedAtMs: times?.headingSpeed,
+      });
     });
-  }, [nativeAvailable, snapshot, state.active, state.phase, state.supported]);
+  }, [nativeAvailable, snapshot, state.active, state.phase, state.supported, hasLiveData,
+    sampleTimestampMs, subscribeUnchangedDisplay]);
 
   const toggle = useCallback(async () => {
     setError(null);

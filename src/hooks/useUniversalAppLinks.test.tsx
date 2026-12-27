@@ -17,6 +17,7 @@ vi.mock('@capacitor/core', () => ({ Capacitor: native }));
 vi.mock('@capacitor/app', () => ({ App: native }));
 
 import { getUniversalAppLinkRoute, useUniversalAppLinks } from './useUniversalAppLinks';
+import { clearNfcRoutingIntent, subscribeNfcRoutingIntent } from '../services/nfc/intent';
 
 const url = 'https://ulsa-evo.strvsn.net/app/open';
 const mount = (path = '/') => {
@@ -64,11 +65,156 @@ describe('Universal Links', () => {
     expect(history.length).toBe(1);
   });
 
+  it('preserves the individual NFC route on a cold Universal Link launch', async () => {
+    const route = '1234567890ab';
+    const received: string[] = [];
+    const unsubscribe = subscribeNfcRoutingIntent((id) => received.push(id));
+    native.getLaunchUrl.mockResolvedValue({ url: `${url}#nfc=v2-${route}` });
+    const { history, unmount } = mount();
+    await waitFor(() => expect(received).toEqual([route]));
+    expect(history.location.pathname).toBe('/dashboard');
+    clearNfcRoutingIntent(route);
+    unsubscribe();
+    unmount();
+  });
+
+  it('opens the iOS dashboard from a general link but only targets the canonical NFC tag', async () => {
+    const route = '1234567890ab';
+    const received: string[] = [];
+    const unsubscribe = subscribeNfcRoutingIntent((id) => received.push(id));
+    native.getLaunchUrl.mockResolvedValue({ url: `${url}?source=nfc#nfc=v2-${route}` });
+    const { history, unmount } = mount('/other');
+    try {
+      await waitFor(() => expect(history.location.pathname).toBe('/dashboard'));
+      expect(received).toEqual([]);
+      act(() => native.open?.({ url: `${url}/#nfc=v2-${route}` }));
+      expect(received).toEqual([route]);
+    } finally {
+      clearNfcRoutingIntent(route);
+      unsubscribe();
+      unmount();
+    }
+  });
+
+  it('does not let a delayed launch URL replace a newer warm NFC link', async () => {
+    const oldRoute = '1234567890ab';
+    const newRoute = '1234567890ac';
+    let resolveLaunch!: (value: { url: string }) => void;
+    native.getLaunchUrl.mockReturnValue(new Promise((resolve) => { resolveLaunch = resolve; }));
+    const received: string[] = [];
+    const unsubscribe = subscribeNfcRoutingIntent((id) => received.push(id));
+    const { history, unmount } = mount('/other');
+    await waitFor(() => expect(native.getLaunchUrl).toHaveBeenCalledOnce());
+
+    act(() => native.open?.({ url: `${url}#nfc=v2-${newRoute}` }));
+    await act(async () => resolveLaunch({ url: `${url}#nfc=v2-${oldRoute}` }));
+
+    expect(received).toEqual([newRoute]);
+    expect(history.location.pathname).toBe('/dashboard');
+    clearNfcRoutingIntent(newRoute);
+    unsubscribe();
+    unmount();
+  });
+
+  it('handles a launch only once when appUrlOpen arrives before getLaunchUrl resolves', async () => {
+    const route = '1234567890ab';
+    let resolveLaunch!: (value: { url: string }) => void;
+    native.getLaunchUrl.mockReturnValue(new Promise((resolve) => { resolveLaunch = resolve; }));
+    const received: string[] = [];
+    const unsubscribe = subscribeNfcRoutingIntent((id) => received.push(id));
+    const { unmount } = mount();
+    await waitFor(() => expect(native.getLaunchUrl).toHaveBeenCalledOnce());
+
+    act(() => native.open?.({ url: `${url}#nfc=v2-${route}` }));
+    await act(async () => resolveLaunch({ url: `${url}#nfc=v2-${route}` }));
+
+    expect(received).toEqual([route]);
+    clearNfcRoutingIntent(route);
+    unsubscribe();
+    unmount();
+  });
+
+  it('deduplicates the immediate launch event but accepts a later tap of the same tag', async () => {
+    const route = '1234567890ab';
+    const target = `${url}#nfc=v2-${route}`;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    native.getLaunchUrl.mockResolvedValue({ url: target });
+    const received: string[] = [];
+    const unsubscribe = subscribeNfcRoutingIntent((id) => received.push(id));
+    const { unmount } = mount();
+    await waitFor(() => expect(received).toEqual([route]));
+
+    now.mockReturnValue(1001);
+    act(() => native.open?.({ url: target }));
+    expect(received).toEqual([route]);
+
+    now.mockReturnValue(3000);
+    act(() => native.open?.({ url: target }));
+    expect(received).toEqual([route, route]);
+    clearNfcRoutingIntent(route);
+    unsubscribe();
+    unmount();
+    now.mockRestore();
+  });
+
+  it('accepts the first later same-tag tap when no duplicate event followed launch', async () => {
+    const route = '1234567890ab';
+    const target = `${url}#nfc=v2-${route}`;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    native.getLaunchUrl.mockResolvedValue({ url: target });
+    const received: string[] = [];
+    const unsubscribe = subscribeNfcRoutingIntent((id) => received.push(id));
+    const { unmount } = mount();
+    await waitFor(() => expect(received).toEqual([route]));
+
+    now.mockReturnValue(3000);
+    act(() => native.open?.({ url: target }));
+    expect(received).toEqual([route, route]);
+    clearNfcRoutingIntent(route);
+    unsubscribe();
+    unmount();
+    now.mockRestore();
+  });
+
+  it('keeps a newer tag when a delayed duplicate of the launch arrives after it', async () => {
+    const oldRoute = '1234567890ab';
+    const newRoute = '1234567890ac';
+    const oldUrl = `${url}#nfc=v2-${oldRoute}`;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    native.getLaunchUrl.mockResolvedValue({ url: oldUrl });
+    const received: string[] = [];
+    const unsubscribe = subscribeNfcRoutingIntent((id) => received.push(id));
+    const { unmount } = mount();
+    await waitFor(() => expect(received).toEqual([oldRoute]));
+
+    now.mockReturnValue(1001);
+    act(() => native.open?.({ url: `${url}#nfc=v2-${newRoute}` }));
+    now.mockReturnValue(1002);
+    act(() => native.open?.({ url: oldUrl }));
+    expect(received).toEqual([oldRoute, newRoute]);
+    clearNfcRoutingIntent(newRoute);
+    unsubscribe();
+    unmount();
+    now.mockRestore();
+  });
+
   it('handles a link received while the app is running', async () => {
     const { history } = mount('/other');
     await waitFor(() => expect(native.open).toBeDefined());
     act(() => native.open?.({ url }));
     expect(history.location.pathname).toBe('/dashboard');
+  });
+
+  it('delivers an exact NFC route to the UI without starting BLE', async () => {
+    const received: string[] = [];
+    const unsubscribe = subscribeNfcRoutingIntent((id) => received.push(id));
+    const { history } = mount('/other');
+    await waitFor(() => expect(native.open).toBeDefined());
+    act(() => native.open?.({ url: `${url}#nfc=v2-1234567890ab` }));
+    expect(history.location.pathname).toBe('/dashboard');
+    expect(received).toEqual(['1234567890ab']);
+    clearNfcRoutingIntent('1234567890ab');
+    unsubscribe();
   });
 
   it('does not replace or remount an existing dashboard', async () => {

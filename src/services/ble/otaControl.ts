@@ -50,6 +50,15 @@ const parseNodeIdFromSsid = (ssid: string): number | undefined => {
 export const buildOtaControlRequest = (op: OtaControlOp): Uint8Array =>
   new Uint8Array([OP_TO_CODE[op]]);
 
+// A v3 read can report READ while the device waits for the physical button.
+// This releases the polling loop only. The authorization flow still requires a grant.
+export const isOtaControlSettled = (op: OtaControlOp, status: OtaControlStatus): boolean => {
+  if (status.lastOp === op) return status.result !== 'queued' && status.result !== 'busy';
+  return op === 'preparePortal' && status.protocolVersion === 3 && status.lastOp === 'read' &&
+    status.result === 'authorizationRequired' && status.flags === 0x10 &&
+    status.remainingSeconds > 0 && status.uploadedBytes === 0;
+};
+
 export const parseOtaControlStatus = (value: DataView): OtaControlStatus => {
   if (value.byteLength < V1_HEADER_SIZE) {
     throw new Error(`OTA status requires ${V1_HEADER_SIZE} bytes, got ${value.byteLength}`);

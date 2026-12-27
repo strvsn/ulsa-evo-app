@@ -57,6 +57,8 @@ export const getConnectionStatusText = (
       return '接続中...';
     case 'connected':
       return '接続済み';
+    case 'uncertain':
+      return '接続状態を確認できません';
     default:
       return '未接続';
   }
@@ -73,6 +75,8 @@ export const getConnectionStatusColor = (
       return 'warning';
     case 'connected':
       return 'success';
+    case 'uncertain':
+      return 'danger';
     default:
       return 'medium';
   }

@@ -17,6 +17,11 @@ export interface BrowserLogSessionSummary {
 }
 
 export interface BrowserLogStatus {
+  selectedMode?: LogRecordingMode;
+  confirmedRows?: number;
+  interruptionCount?: number;
+  remainingMinutes?: number;
+  waitingForWind?: boolean;
   active: boolean;
   sessionId: string | null;
   rowCount: number;
@@ -54,6 +59,13 @@ export interface BrowserLogSegmentRecord {
   sizeBytes: number;
   chunkCount: number;
   completed: boolean;
+  intervalMs?: number;
+  firstRowAt?: number;
+  lastRowAt?: number;
+  finish?: 'manual' | 'switch' | 'capacity' | 'unknown' | 'rotate' | 'disconnect' | 'stale';
+  stopped?: 'manual' | 'switch' | 'capacity';
+  detectedAt?: number;
+  note?: { title: string; memo: string };
   /** Added with the retention policy. Missing legacy values receive a full grace period. */
   retentionAnchorAt?: number;
 }
@@ -97,6 +109,7 @@ export interface BrowserLogExportPlanSegment {
 }
 
 export interface BrowserLogExportPlan {
+  includeInfo?: boolean | { title: string; memo: string };
   batches: BrowserLogExportPlanSegment[][];
   totalRawBytes: number;
 }

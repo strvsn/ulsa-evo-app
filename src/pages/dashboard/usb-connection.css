@@ -1,0 +1,89 @@
+.dashboard-shell > .status-card.usb-connection {
+  padding: 8px 12px;
+  color: var(--instrument-text-primary, var(--text-color));
+  transform: none;
+  cursor: default;
+  flex: none;
+}
+.usb-connection-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 0.92rem;
+}
+.usb-connection-row > strong, .usb-name {
+  flex: 1;
+  min-width: 0;
+}
+.usb-connection .status-badge { text-transform: none; }
+.usb-name > * {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.usb-name > span, .usb-details, .usb-message {
+  color: var(--instrument-text-secondary);
+  font-size: 0.76rem;
+}
+.usb-connection-row .control-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  appearance: none;
+  min-block-size: 44px;
+  min-inline-size: 56px;
+  border: 1px solid color-mix(in srgb, var(--instrument-accent) 46%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--instrument-accent) 7%, transparent);
+  color: var(--instrument-accent);
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 700;
+  padding: 0 12px;
+  gap: 5px;
+  white-space: nowrap;
+}
+.usb-connection-row .control-button:focus-visible {
+  outline: 2px solid var(--instrument-accent);
+  outline-offset: 2px;
+}
+.usb-connection-row .control-button:active {
+  background: color-mix(in srgb, var(--instrument-accent) 18%, transparent);
+}
+.usb-connection-row .control-button[data-control-tone="danger"] {
+  border-color: color-mix(in srgb, var(--instrument-danger, #c3384a) 48%, transparent);
+  color: var(--instrument-danger, #c3384a);
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.usb-connection .usb-message { margin: 4px 0; }
+.usb-details { margin-top: 3px; }
+.usb-details summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.usb-details summary span { margin-inline-start: auto; }
+.usb-details[open] summary svg { transform: rotate(180deg); }
+.usb-details dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.usb-details dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
+.usb-details p { margin: 6px 0; line-height: 1.6; }
+@media (max-width: 400px) {
+  .usb-connection-row { gap: 5px; font-size: 0.81rem; }
+  .usb-connection-row .control-button { padding: 0 7px; font-size: 0.81rem; }
+  .usb-connection-row .control-button svg { width: 15px; }
+  .usb-connection-row > svg { width: 16px; }
+}
+@media (max-width: 359px) {
+  .usb-connection-row .control-button svg { display: none; }
+  .usb-connection-row .control-button { min-inline-size: 48px; }
+}

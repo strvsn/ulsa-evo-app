@@ -44,7 +44,7 @@ export const OtaSessionDetails = ({
       <div className="ble-settings-inline-actions ota-session-copy-actions">
         <NativeControlButton
           controlSize="C36"
-          className="ble-settings-action-button ghost"
+          controlVariant="ghost" className="ble-settings-action-button ghost"
           onClick={onRefreshHttpStatus}
           disabled={transferBusy}
         >
@@ -53,7 +53,7 @@ export const OtaSessionDetails = ({
         </NativeControlButton>
         <NativeControlButton
           controlSize="C36"
-          className="ble-settings-action-button ghost"
+          controlVariant="ghost" className="ble-settings-action-button ghost"
           onClick={() => onCopySessionValue('SSID', session.ssid)}
         >
           <Copy className="ulsa-icon" size={17} strokeWidth={1.9} aria-hidden="true" />
@@ -61,7 +61,7 @@ export const OtaSessionDetails = ({
         </NativeControlButton>
         <NativeControlButton
           controlSize="C36"
-          className="ble-settings-action-button ghost"
+          controlVariant="ghost" className="ble-settings-action-button ghost"
           onClick={() => onCopySessionValue('PASS', session.password)}
         >
           <Copy className="ulsa-icon" size={17} strokeWidth={1.9} aria-hidden="true" />

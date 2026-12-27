@@ -23,6 +23,10 @@ export type WindPipSnapshot = {
   /** Compatibility field for native shells from the previous bridge version. */
   isLightTheme: boolean;
   capturedAtMs: number;
+  measurementNotice?: string;
+  temperatureReceivedAtMs?: number;
+  soundSpeedReceivedAtMs?: number;
+  headingSpeedReceivedAtMs?: number;
 };
 
 export type WindPipSupport = {

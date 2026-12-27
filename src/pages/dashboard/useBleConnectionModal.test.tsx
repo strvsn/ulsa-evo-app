@@ -19,6 +19,14 @@ const createOptions = (overrides: Partial<Options> = {}): Options => ({
 describe('useBleConnectionModal', () => {
   afterEach(() => vi.useRealTimers());
 
+  it('opens recovery details without starting a second connection', () => {
+    const options = createOptions();
+    const { result } = renderHook(() => useBleConnectionModal(options));
+    act(() => result.current.openConnectionDetails());
+    expect(result.current.showBLEModal).toBe(true);
+    expect(options.scanAndConnect).not.toHaveBeenCalled();
+  });
+
   it('hands explicit early selection to the connection owner while scan shutdown is pending', async () => {
     vi.useFakeTimers();
     let finishScan!: () => void;
@@ -70,6 +78,46 @@ describe('useBleConnectionModal', () => {
     await act(async () => result.current.handleConnectToBleDevice(device));
     expect(options.connectToDevice).toHaveBeenCalledTimes(2);
     expect(options.connectToDevice).toHaveBeenLastCalledWith(device);
+  });
+
+  it('returns to NFC after a connection started from its tag-creation flow', async () => {
+    const onReturnToNfc = vi.fn();
+    const options = createOptions({ onReturnToNfc });
+    const { result, rerender } = renderHook((props) => useBleConnectionModal(props), {
+      initialProps: options,
+    });
+    await act(async () => result.current.handleOpenFromNfc());
+    expect(result.current.showBLEModal).toBe(true);
+    expect(onReturnToNfc).not.toHaveBeenCalled();
+
+    rerender({ ...options, connectionState: 'connected' });
+    expect(result.current.showBLEModal).toBe(false);
+    expect(onReturnToNfc).toHaveBeenCalledOnce();
+    await act(async () => result.current.handleBLEModalDismiss());
+    expect(onReturnToNfc).toHaveBeenCalledOnce();
+  });
+
+  it('returns to NFC on cancel, but not after an ordinary status-card dialog', async () => {
+    const onReturnToNfc = vi.fn();
+    const { result } = renderHook(() => useBleConnectionModal(createOptions({ onReturnToNfc })));
+    await act(async () => result.current.handleOpenFromNfc());
+    await act(async () => result.current.handleBLEModalDismiss());
+    expect(onReturnToNfc).toHaveBeenCalledOnce();
+
+    await act(async () => result.current.handleStatusCardClick());
+    await act(async () => result.current.handleBLEModalDismiss());
+    expect(onReturnToNfc).toHaveBeenCalledOnce();
+  });
+
+  it('does not open the BLE dialog for background connection state or error updates', () => {
+    const options = createOptions();
+    const { result, rerender } = renderHook((props) => useBleConnectionModal(props), {
+      initialProps: options,
+    });
+    rerender({ ...options, connectionState: 'scanning' });
+    rerender({ ...options, connectionState: 'disconnected', error: '指定した本体が見つかりません' });
+    expect(result.current.showBLEModal).toBe(false);
+    expect(options.scanAndConnect).not.toHaveBeenCalled();
   });
 
   it('cancels search on dismissal without connecting a discovered candidate', async () => {

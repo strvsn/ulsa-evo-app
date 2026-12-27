@@ -252,6 +252,7 @@ const LOCAL_FETCH_OPTIONS = {
   cache: 'no-store',
   mode: 'cors',
   targetAddressSpace: 'local',
+  redirect: 'error',
 } as RequestInit & { targetAddressSpace: 'local' };
 
 const parseStm32StatusText = (
@@ -273,10 +274,14 @@ const parseStm32StatusText = (
 const parseStm32FetchStatus = async (
   response: Response,
   context: string,
+  expectedStatus: 200 | 202,
   createInvalidError?: () => Error,
-): Promise<Stm32UpdateHttpStatus> => parseStm32StatusText(
-  await response.text(), context, response.status, createInvalidError
-);
+): Promise<Stm32UpdateHttpStatus> => {
+  if (response.redirected || (response.ok && response.status !== expectedStatus)) {
+    throw createInvalidError?.() ?? new Stm32StatusResponseError(context, response.status);
+  }
+  return parseStm32StatusText(await response.text(), context, response.status, createInvalidError);
+};
 
 const runWithBoundedAbort = async <T>(
   signal: AbortSignal | undefined,
@@ -322,7 +327,7 @@ export const readStm32UpdateHttpStatus = async (
         ...LOCAL_FETCH_OPTIONS,
         signal: requestSignal,
       });
-      const status = await parseStm32FetchStatus(response, 'STM32 update status');
+      const status = await parseStm32FetchStatus(response, 'STM32 update status', 200);
       if (!response.ok) throw new Stm32HttpStatusError('STM32 update status', response.status, status);
       return status;
     },
@@ -399,14 +404,15 @@ export const uploadStm32FirmwarePackage = (
   expectedPackageSha256?: string,
   signal?: AbortSignal,
 ): Promise<Stm32UpdateHttpStatus> => new Promise((resolve, reject) => {
+  if (!expectedPackageSha256 || !/^[a-f0-9]{64}$/i.test(expectedPackageSha256) || file.size === 0) {
+    throw new Error('更新データと配布情報を確認できません。');
+  }
   const xhr = new XMLHttpRequest();
   const formData = new FormData();
   formData.append('package', file, file.name || 'stm32.ulsa-stm32pkg');
 
   xhr.open('POST', `${getBaseUrl(session)}/stm32/package?${getTokenQuery(session)}`);
-  if (expectedPackageSha256) {
-    xhr.setRequestHeader('X-ULSA-STM32-Package-SHA256', expectedPackageSha256);
-  }
+  xhr.setRequestHeader('X-ULSA-STM32-Package-SHA256', expectedPackageSha256);
   xhr.timeout = 10 * 60 * 1000;
 
   xhr.upload.onprogress = (event) => {
@@ -441,6 +447,7 @@ export const uploadStm32FirmwarePackage = (
         rejectOnce(new Stm32HttpStatusError('STM32 package upload', xhr.status, status));
         return;
       }
+      if (xhr.status !== 200) throw new Stm32StatusResponseError('STM32 package upload', xhr.status);
       resolveOnce(status);
     } catch (error) {
       rejectOnce(error);
@@ -472,7 +479,7 @@ export const startStm32FirmwareWrite = async (
         method: 'POST',
         signal: requestSignal,
       });
-      const status = await parseStm32FetchStatus(response, 'STM32 update write');
+      const status = await parseStm32FetchStatus(response, 'STM32 update write', 202);
       if (!response.ok) throw new Stm32HttpStatusError('STM32 update write', response.status, status);
       return status;
     },
@@ -496,6 +503,7 @@ export const probeStm32BootloaderSync = async (
       const status = await parseStm32FetchStatus(
         response,
         'STM32 bootloader sync probe',
+        200,
         () => new Stm32SyncProbeResponseError(response.status),
       );
       if (response.status === 409) throw new Stm32SyncProbeRejectedError(status);
@@ -521,7 +529,7 @@ export const cancelStm32FirmwareUpdate = async (
         method: 'POST',
         signal: requestSignal,
       });
-      const status = await parseStm32FetchStatus(response, 'STM32 update cancel');
+      const status = await parseStm32FetchStatus(response, 'STM32 update cancel', 200);
       if (!response.ok) throw new Stm32HttpStatusError('STM32 update cancel', response.status, status);
       return status;
     },

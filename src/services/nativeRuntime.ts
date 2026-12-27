@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 
 export type NativeRuntime = {
   isIOSAppOnMac: boolean;
+  nfcAvailable?: boolean;
 };
 
 declare global {

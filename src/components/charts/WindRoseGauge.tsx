@@ -1,14 +1,16 @@
-import { memo, useEffect, useLayoutEffect, useRef } from 'react';
-import { convertWindSpeed, type WindSpeedUnit } from '../../utils/windSpeedConverter';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { convertWindSpeed, formatLiveSpeed, type WindSpeedUnit } from '../../utils/windSpeedConverter';
 import {
   drawWindRoseCanvas,
+  drawWindRoseReadout,
   drawWindRoseStaticLayer,
   type WindRoseCapturedFrameSnapshot,
   type WindRosePeakHoldSnapshot,
 } from './windRoseCanvasRenderer';
-import { normalizeDegrees } from './windRoseGaugeMath';
-import { WindRoseMotionModel } from './windRoseMotionModel';
+import { createWindRoseGeometry, normalizeDegrees } from './windRoseGaugeMath';
+import { WIND_ROSE_VISIBLE_ACTIVITY, WindRoseMotionModel, type WindRoseMotionFrame } from './windRoseMotionModel';
 import { WindRoseRenderCadence } from './windRoseRenderCadence';
+import { isZeroWindSpeed } from '../../utils/windDirectionDisplay';
 import type { WindRoseThemeVariant } from './windRoseTheme';
 import { createWindRoseStaticLayerCacheKey } from './windRoseStaticLayerCache';
 
@@ -51,6 +53,13 @@ interface GaugeCanvasSize {
 }
 
 const EMPTY_CANVAS_SIZE: GaugeCanvasSize = { width: 0, height: 0, pixelRatio: 1 };
+const EMPTY_HOLDS: readonly WindRosePeakHoldSnapshot[] = [];
+
+const sameRays = (previous: WindRoseMotionFrame, next: WindRoseMotionFrame) =>
+  previous.speedMps === next.speedMps && next.rayActivity.every((value, i) => {
+    const last = previous.rayActivity[i];
+    return value === last || (value < WIND_ROSE_VISIBLE_ACTIVITY && last < WIND_ROSE_VISIBLE_ACTIVITY);
+  });
 
 const WindRoseGauge = ({
   isActive = true,
@@ -70,13 +79,18 @@ const WindRoseGauge = ({
   centerPrimaryMetric = 'windDirection',
   groundSpeedMps = null,
   directionReference = trueHeading === null ? 'ulsa' : 'trueNorth',
-  peakHolds = [],
+  peakHolds = EMPTY_HOLDS,
   onPeakHoldFrameChange,
 }: WindRoseGaugeProps) => {
+  const showWindDirection = hasWindDirection && !isZeroWindSpeed(windSpeed);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const readoutRef = useRef<HTMLCanvasElement>(null);
   const canvasSizeRef = useRef<GaugeCanvasSize>(EMPTY_CANVAS_SIZE);
-  const staticLayerRef = useRef<{ key: string; canvas: HTMLCanvasElement } | null>(null);
-  const motionModelRef = useRef(new WindRoseMotionModel());
+  const staticLayerRef = useRef<{
+    key: string; canvas: HTMLCanvasElement; geometry: ReturnType<typeof createWindRoseGeometry>;
+  } | null>(null);
+  const [motionModel] = useState(() => new WindRoseMotionModel());
+  const lastReadout = useRef<string | null>(null);
   const renderCadenceRef = useRef(new WindRoseRenderCadence());
   const directionReferenceRef = useRef(directionReference);
   const windReferenceRotationRef = useRef(windReferenceRotationDegrees);
@@ -86,7 +100,8 @@ const WindRoseGauge = ({
   const renderOptionsRef = useRef({
     isActive,
     hasWindData,
-    hasWindDirection,
+    windSpeed, windDirectionContinuous,
+    hasWindDirection: showWindDirection,
     windSpeedUnit,
     isTilted,
     tiltDegrees,
@@ -108,7 +123,8 @@ const WindRoseGauge = ({
     renderOptionsRef.current = {
       isActive,
       hasWindData,
-      hasWindDirection,
+      windSpeed, windDirectionContinuous,
+      hasWindDirection: showWindDirection,
       windSpeedUnit,
       isTilted,
       tiltDegrees,
@@ -125,6 +141,34 @@ const WindRoseGauge = ({
     };
   });
 
+  const paintReadout = useCallback(() => {
+    const canvas = readoutRef.current;
+    const { width, height, pixelRatio } = canvasSizeRef.current;
+    const options = renderOptionsRef.current;
+    if (!canvas || !width || !options.isActive || !documentVisibleRef.current) return;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    // Keep exact speed (it also controls the highlight color). Only the rounded
+    // angle reaches the number layer; compass and rays still use the raw angle.
+    const angle = Math.round(normalizeDegrees(options.windDirectionContinuous + (options.trueHeading ?? 0))) % 360;
+    const key = [width, height, pixelRatio, options.windSpeedUnit, options.themeVariant,
+      options.windSpeed, angle, options.hasWindData, options.hasWindDirection, options.trueHeading === null,
+      options.centerPrimaryMetric, options.groundSpeedMps, options.directionReference].join(':');
+    if (lastReadout.current === key) return;
+    lastReadout.current = key;
+    context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    context.clearRect(0, 0, width, height);
+    drawWindRoseReadout(context, {
+      width, height, unit: options.windSpeedUnit, theme: options.themeVariant,
+      speedMps: options.windSpeed ?? 0, directionDegrees: options.windDirectionContinuous,
+      hasCurrentWindData: options.hasWindData, hasCurrentWindDirection: options.hasWindDirection,
+      trueHeading: options.trueHeading, centerPrimaryMetric: options.centerPrimaryMetric,
+      groundSpeedMps: options.groundSpeedMps, directionReference: options.directionReference,
+    });
+  }, []);
+  useLayoutEffect(paintReadout, [paintReadout, isActive, windSpeed, windDirectionContinuous, hasWindData,
+    showWindDirection, windSpeedUnit, themeVariant, trueHeading, centerPrimaryMetric, groundSpeedMps, directionReference]);
+
   const requestDrawRef = useRef<() => void>(() => undefined);
   const drawSynchronouslyRef = useRef<() => void>(() => undefined);
 
@@ -133,6 +177,9 @@ const WindRoseGauge = ({
     if (!canvas) return undefined;
     mountedRef.current = true;
     documentVisibleRef.current = document.visibilityState !== 'hidden';
+    // Only reuse settled body-relative rays. Compass, HOLD and transition
+    // frames always use the full renderer. The number canvas is independent.
+    let painted: { options: typeof renderOptionsRef.current; frame: WindRoseMotionFrame } | null = null;
 
     const draw = (timestamp: number) => {
       animationFrameRef.current = null;
@@ -146,7 +193,7 @@ const WindRoseGauge = ({
       if (width <= 0 || height <= 0) return;
       const context = canvas.getContext('2d');
       if (!context) return;
-      const frame = motionModelRef.current.advance(timestamp);
+      const frame = motionModel.advance(timestamp);
       const staticLayerKey = createWindRoseStaticLayerCacheKey({
         width,
         height,
@@ -169,35 +216,53 @@ const WindRoseGauge = ({
             tiltDegrees: options.tiltDegrees,
             theme: options.themeVariant,
           });
-          staticLayerRef.current = { key: staticLayerKey, canvas: staticCanvas };
+          staticLayerRef.current = {
+            key: staticLayerKey, canvas: staticCanvas,
+            geometry: createWindRoseGeometry({ size: Math.min(width, height) }),
+          };
         }
       }
-      context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-      drawWindRoseCanvas(context, {
-        width,
-        height,
-        frame,
-        unit: options.windSpeedUnit,
-        hasCurrentWindData: options.hasWindData,
-        hasCurrentWindDirection: options.hasWindDirection,
-        isTilted: options.isTilted,
-        tiltDegrees: options.tiltDegrees,
-        theme: options.themeVariant,
-        trueHeading: options.trueHeading,
-        screenRotationDegrees: options.screenRotationDegrees,
-        windReferenceRotationDegrees: options.windReferenceRotationDegrees,
-        headingAccuracy: options.headingAccuracy,
-        centerPrimaryMetric: options.centerPrimaryMetric,
-        groundSpeedMps: options.groundSpeedMps,
-        directionReference: options.directionReference,
-        peakHolds: options.peakHolds,
-        staticLayer: staticLayerRef.current?.canvas ?? null,
-      });
+      const visibleRays = options.hasWindData && options.hasWindDirection;
+      const reusable = options.trueHeading === null && options.peakHolds.length === 0
+        && (!visibleRays || !frame.needsAnimation);
+      const unchanged = reusable && painted
+        && painted.options.hasWindData === options.hasWindData
+        && painted.options.hasWindDirection === options.hasWindDirection
+        && painted.options.isTilted === options.isTilted
+        && painted.options.tiltDegrees === options.tiltDegrees
+        && painted.options.themeVariant === options.themeVariant
+        && (!visibleRays || sameRays(painted.frame, frame));
+      if (!unchanged) {
+        context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+        drawWindRoseCanvas(context, {
+          width,
+          height,
+          frame,
+          separateReadout: true,
+          geometry: staticLayerRef.current?.geometry,
+          unit: options.windSpeedUnit,
+          hasCurrentWindData: options.hasWindData,
+          hasCurrentWindDirection: options.hasWindDirection,
+          isTilted: options.isTilted,
+          tiltDegrees: options.tiltDegrees,
+          theme: options.themeVariant,
+          trueHeading: options.trueHeading,
+          screenRotationDegrees: options.screenRotationDegrees,
+          windReferenceRotationDegrees: options.windReferenceRotationDegrees,
+          headingAccuracy: options.headingAccuracy,
+          centerPrimaryMetric: options.centerPrimaryMetric,
+          groundSpeedMps: options.groundSpeedMps,
+          directionReference: options.directionReference,
+          peakHolds: options.peakHolds,
+          staticLayer: staticLayerRef.current?.canvas ?? null,
+        });
+        painted = reusable ? { options, frame } : null;
+      }
       options.onPeakHoldFrameChange?.(options.hasWindData && options.hasWindDirection ? {
         rayActivity: frame.rayActivity,
-        speedMps: frame.speedMps,
+        speedMps: options.windSpeed ?? 0,
         displayDirectionDegrees: normalizeDegrees(
-          frame.peakDirectionDegrees + (options.trueHeading ?? 0),
+          options.windDirectionContinuous + (options.trueHeading ?? 0),
         ),
         displayRotationDegrees: options.directionReference === 'trueNorth'
           || options.directionReference === 'trueWind'
@@ -229,10 +294,14 @@ const WindRoseGauge = ({
         return;
       }
       renderCadenceRef.current.reset();
+      painted = null;
+      lastReadout.current = null;
+      paintReadout();
       requestDrawRef.current();
     };
 
     const resizeCanvas = () => {
+      painted = null;
       const bounds = canvas.getBoundingClientRect();
       const pixelRatio = Math.min(window.devicePixelRatio || 1, 2.5);
       const width = Math.max(1, bounds.width);
@@ -242,6 +311,12 @@ const WindRoseGauge = ({
       if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
       if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
       canvasSizeRef.current = { width, height, pixelRatio };
+      const readout = readoutRef.current;
+      if (readout) {
+        if (readout.width !== pixelWidth) readout.width = pixelWidth;
+        if (readout.height !== pixelHeight) readout.height = pixelHeight;
+        paintReadout();
+      }
       requestDrawRef.current();
     };
 
@@ -259,6 +334,9 @@ const WindRoseGauge = ({
 
     const observer = new ResizeObserver(resizeCanvas);
     observer.observe(canvas);
+    canvas.addEventListener('contextrestored', handleVisibilityChange);
+    const readoutCanvas = readoutRef.current;
+    readoutCanvas?.addEventListener('contextrestored', handleVisibilityChange);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     resizeCanvas();
     return () => {
@@ -267,13 +345,15 @@ const WindRoseGauge = ({
       requestDrawRef.current = () => undefined;
       drawSynchronouslyRef.current = () => undefined;
       observer.disconnect();
+      canvas.removeEventListener('contextrestored', handleVisibilityChange);
+      readoutCanvas?.removeEventListener('contextrestored', handleVisibilityChange);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (animationFrameRef.current !== null) {
         window.cancelAnimationFrame(animationFrameRef.current);
         animationFrameRef.current = null;
       }
     };
-  }, []);
+  }, [paintReadout, motionModel]);
 
   useLayoutEffect(() => {
     const now = performance.now();
@@ -281,7 +361,7 @@ const WindRoseGauge = ({
       directionReferenceRef.current === 'trueWind'
     ) !== (directionReference === 'trueWind');
     if (crossesTrueWindBoundary || windReferenceRotationRef.current !== windReferenceRotationDegrees) {
-      motionModelRef.current.reset(windDirectionContinuous);
+      motionModel.reset(windDirectionContinuous);
     }
     windReferenceRotationRef.current = windReferenceRotationDegrees;
     directionReferenceRef.current = directionReference;
@@ -290,7 +370,7 @@ const WindRoseGauge = ({
       && windSpeed !== null
       && Number.isFinite(windSpeed)
       && Number.isFinite(windDirectionContinuous);
-    motionModelRef.current.setTarget(
+    motionModel.setTarget(
       hasCurrentWindData ? windSpeed : null,
       windDirectionContinuous,
       hasCurrentWindData,
@@ -299,6 +379,7 @@ const WindRoseGauge = ({
     );
     if (isActive) requestDrawRef.current();
   }, [
+    motionModel,
     directionReference,
     hasWindData,
     isActive,
@@ -332,16 +413,10 @@ const WindRoseGauge = ({
   ]);
 
   const displayDirection = normalizeDegrees(windDirectionContinuous + (trueHeading ?? 0));
-  const convertedSpeed = hasWindData && windSpeed !== null
-    ? convertWindSpeed(windSpeed, windSpeedUnit)
-    : null;
-  const speedLabel = convertedSpeed === null
-    ? '--'
-    : `${windSpeedUnit === 'cm/s'
-      ? Math.round(convertedSpeed)
-      : convertedSpeed.toFixed(windSpeedUnit === 'km/h' ? 1 : 2)} ${windSpeedUnit}`;
-  const directionLabel = hasWindData && hasWindDirection && windSpeed !== null
-    ? `${Math.round(displayDirection)} 度`
+  const speedLabel = hasWindData && windSpeed !== null
+    ? `${formatLiveSpeed(windSpeed, windSpeedUnit)} ${windSpeedUnit}` : '--';
+  const directionLabel = hasWindData && showWindDirection && windSpeed !== null
+    ? `${Math.round(displayDirection) % 360} 度`
     : hasWindData ? '風向未定' : 'データ待ち';
   const groundSpeedLabel = groundSpeedMps !== null && Number.isFinite(groundSpeedMps) && groundSpeedMps >= 0
     ? `${windSpeedUnit === 'cm/s'
@@ -360,13 +435,16 @@ const WindRoseGauge = ({
       : '不明'}。`;
 
   return (
-    <canvas
-      ref={canvasRef}
-      className="wind-rose-canvas"
-      data-testid="wind-rose-gauge"
-      role="img"
-      aria-label={`放射状風向風速ゲージ。中央上段 ${centerPrimaryLabel}。風速 ${speedLabel}。${compassLabel}`}
-    />
+    <>
+      <canvas
+        ref={canvasRef}
+        className="wind-rose-canvas"
+        data-testid="wind-rose-gauge"
+        role="img"
+        aria-label={`放射状風向風速ゲージ。中央上段 ${centerPrimaryLabel}。風速 ${speedLabel}。${compassLabel}`}
+      />
+      <canvas ref={readoutRef} className="wind-rose-canvas wind-rose-readout" aria-hidden="true" />
+    </>
   );
 };
 

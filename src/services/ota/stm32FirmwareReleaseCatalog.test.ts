@@ -62,25 +62,38 @@ describe('stm32FirmwareReleaseCatalog', () => {
     expect(formatStm32FirmwareReleaseLabel(releases[0])).not.toContain(releases[0].releaseTag);
   });
 
+  const release: Stm32FirmwareReleaseOption = {
+    id: '10:12',
+    tagName: 'stm32-fw-test',
+    title: 'STM32 FW',
+    publishedAt: '2026-07-08T00:00:00Z',
+    assetName: 'ULSA_EVO_STM32_F411-20260708-stm32-2026.07.08-field.1-field-preserve.ulsa-stm32pkg',
+    target: 'ULSA_EVO_STM32_F411',
+    version: '20260708',
+    releaseTag: 'stm32-2026.07.08-field.1',
+    buildProfile: 'field',
+    rdpPolicy: 'preserve',
+    requiresAdmin: false,
+    size: 3,
+    packageSha256: 'e0ce1a7f3f76d7bfda0ffdae6e0226aa63b3009c4c4a770c321876aecad0a6c1',
+    downloadUrl: 'https://ulsa.example/api/stm32-firmware/download?tag=stm32-fw-test&asset=pkg',
+    downloadTokenUrl: 'https://ulsa.example/api/stm32-firmware/download-token',
+    latest: true,
+  };
+  it.each([{ size: 0 }, { size: 2.5 }, { packageSha256: '' }, { packageSha256: 'z'.repeat(64) }])(
+    'does not request a token for an unverifiable package %o', async patch => {
+      vi.stubGlobal('fetch', vi.fn());
+      await expect(downloadStm32FirmwarePackage({ ...release, ...patch })).rejects.toThrow();
+      expect(fetch).not.toHaveBeenCalled();
+    });
+  it.each(['pk', 'pKg', 'pkg!'])('rejects truncated, corrupt or extended bytes %s', async bytes => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ downloadUrl: release.downloadUrl, downloadToken: 'fake' }))
+      .mockResolvedValueOnce(new Response(bytes)));
+    await expect(downloadStm32FirmwarePackage(release)).rejects.toThrow('更新データ');
+  });
+
   it('downloads the selected STM32 package without renaming it to firmware.bin', async () => {
-    const release: Stm32FirmwareReleaseOption = {
-      id: '10:12',
-      tagName: 'stm32-fw-test',
-      title: 'STM32 FW',
-      publishedAt: '2026-07-08T00:00:00Z',
-      assetName: 'ULSA_EVO_STM32_F411-20260708-stm32-2026.07.08-field.1-field-preserve.ulsa-stm32pkg',
-      target: 'ULSA_EVO_STM32_F411',
-      version: '20260708',
-      releaseTag: 'stm32-2026.07.08-field.1',
-      buildProfile: 'field',
-      rdpPolicy: 'preserve',
-      requiresAdmin: false,
-      size: 3,
-      packageSha256: '',
-      downloadUrl: 'https://ulsa.example/api/stm32-firmware/download?tag=stm32-fw-test&asset=pkg',
-      downloadTokenUrl: 'https://ulsa.example/api/stm32-firmware/download-token',
-      latest: true,
-    };
     vi.stubGlobal('fetch', vi
       .fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({

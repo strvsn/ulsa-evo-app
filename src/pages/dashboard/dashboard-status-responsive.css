@@ -1,5 +1,4 @@
 .status-card {
-  margin: 0 var(--section-margin) 1rem var(--section-margin);
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.15);
   border: 1px solid rgba(255, 255, 255, 0.2);
@@ -62,9 +61,48 @@
 }
 
 .status-text {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0.4rem;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   font-size: 1rem;
   font-weight: 600;
   color: white;
+}
+
+.status-route-label {
+  padding: 0.2rem 0.42rem;
+  border: 1px solid rgba(94, 234, 212, 0.4);
+  border-radius: 999px;
+  color: var(--instrument-accent);
+  background: rgba(94, 234, 212, 0.1);
+  font-size: 0.66rem;
+  font-weight: 760;
+  line-height: 1;
+  white-space: nowrap;
+  flex: none;
+}
+
+.status-device-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-card .status-subtitle > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-subtitle {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 
 .status-badge {
@@ -140,7 +178,6 @@
 
   .gauge-card-main,
   .chart-card-slide {
-    margin: 0 0.25rem;
     border-radius: 16px;
   }
 
@@ -224,7 +261,8 @@
   }
 
   .time-scale-btn {
-    padding: 3px 10px;
+    padding: 3px 4px;
+    white-space: nowrap;
     font-size: 11px;
     min-width: 44px;
   }
@@ -233,21 +271,10 @@
     font-size: 10px;
     padding: 3px 8px;
   }
-
-  .carousel-wrapper {
-    padding: 0;
-  }
 }
 
-/* タブレット以上 */
-@media (min-width: 768px) {
-  .metrics-grid {
-    grid-template-columns: repeat(3, 1fr);
-    margin: 0 var(--section-margin);
-  }
-  
-  .chart-card,
-  .status-card {
-    margin: 0 var(--section-margin) 1rem var(--section-margin);
+@media (max-width: 390px) {
+  .time-scale-buttons {
+    gap: 4px;
   }
 }

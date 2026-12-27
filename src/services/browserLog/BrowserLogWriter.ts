@@ -15,7 +15,7 @@ import {
   putBrowserLogSegment,
   putBrowserLogSegments,
 } from './store';
-import { EMPTY_BROWSER_LOG_CATALOG, summarizeBrowserLogSegments } from './catalog';
+import { createLogSessionId, EMPTY_BROWSER_LOG_CATALOG, summarizeBrowserLogSegments } from './catalog';
 import {
   BROWSER_LOG_MAX_STORED_BYTES,
   BROWSER_LOG_MIN_FREE_BYTES,
@@ -41,10 +41,6 @@ const DEFAULT_SEGMENT_DURATION_MS = 30 * 60 * 1000;
 const DEFAULT_SEGMENT_MAX_BYTES = 10 * 1024 * 1024;
 const DEFAULT_FLUSH_BYTES = 64 * 1024;
 const DEFAULT_FLUSH_ROWS = 256;
-let sessionCounter = 0;
-
-const createSessionId = (timestampMs: number): string =>
-  `ble-${timestampMs}-${String(++sessionCounter).padStart(4, '0')}`;
 
 export class BrowserLogWriter {
   private active = false;
@@ -53,6 +49,10 @@ export class BrowserLogWriter {
   private sessionEndedAt: number | null = null;
   private sessionLastActivityAt: number | null = null;
   private segment: BrowserLogSegmentRecord | null = null;
+  private interruptionCount = 0;
+  private interrupted?: BrowserLogSegmentRecord;
+  private intervalMs?: number;
+  private transport: 'ble' | 'usb' = 'ble';
   private segmentIndex = 0;
   private completedSegmentCount = 0;
   private pendingRows: string[] = [];
@@ -118,6 +118,13 @@ export class BrowserLogWriter {
 
     return {
       active: this.active,
+      confirmedRows: this.totalRowCount - this.pendingDataRows,
+      interruptionCount: this.interruptionCount,
+      remainingMinutes: this.active && originRemainingBytes !== null && this.segment?.firstRowAt !== undefined &&
+        this.intervalMs && this.segment.rowCount >= 30 && this.lastSampleAt !== null &&
+        this.lastSampleAt - this.segment.firstRowAt >= 30000 &&
+        Math.abs((this.lastSampleAt - this.segment.firstRowAt) / (this.segment.rowCount - 1) / this.intervalMs - 1) < 0.2
+        ? Math.floor(effectiveWritableBytes * this.intervalMs * this.segment.rowCount / this.segment.sizeBytes / 60000) : undefined,
       sessionId: this.sessionId,
       rowCount: this.totalRowCount,
       segmentCount: this.completedSegmentCount + (this.segment && !this.segment.completed ? 1 : 0),
@@ -160,7 +167,7 @@ export class BrowserLogWriter {
     return this.getStatus();
   }
 
-  async start(startedAt: number = this.now()): Promise<BrowserLogStatus> {
+  async start(startedAt: number = this.now(), intervalMs?: number, transport: 'ble' | 'usb' = 'ble'): Promise<BrowserLogStatus> {
     await this.initialize();
     await this.operationChain;
     const lock = await this.acquireWriterLock();
@@ -185,7 +192,9 @@ export class BrowserLogWriter {
       this.storageBlocked = false;
       const headerBytes = getUtf8ByteLength(BROWSER_LOG_CSV_HEADER);
       await this.ensureStorageAvailable(headerBytes, true);
-      this.sessionId = createSessionId(startedAt);
+      this.intervalMs = intervalMs;
+      this.transport = transport;
+      this.sessionId = createLogSessionId(transport, startedAt);
       this.sessionStartedAt = startedAt;
       this.sessionLastActivityAt = startedAt;
       await this.createSegment(startedAt, startedAt);
@@ -201,16 +210,49 @@ export class BrowserLogWriter {
     return this.getStatus();
   }
 
-  async appendSample(input: BrowserLogSampleInput): Promise<BrowserLogStatus> {
+  async checkpoint(): Promise<BrowserLogStatus> {
+    return this.enqueueWrite(async () => {
+      if (this.pendingDataRows) await this.flushPending();
+    });
+  }
+
+  // Serialize link loss with pending samples. Open the next file only on real data.
+  async interrupt(reason: 'disconnect' | 'stale' = 'disconnect'): Promise<BrowserLogStatus> {
+    return this.enqueueWrite(async () => {
+      if (!this.segment?.rowCount) return;
+      await this.completeCurrentSegment(this.lastSampleAt ?? this.now(), this.now(), reason);
+      this.interrupted = this.segment;
+      this.interruptionCount++;
+      this.segment = null;
+    });
+  }
+
+  private async enqueueWrite(write: () => Promise<void>): Promise<BrowserLogStatus> {
     this.operationChain = this.operationChain.then(async () => {
-      if (!this.active || !this.segment) return;
+      if (!this.active) return;
       await this.writerLock?.assertHeld();
 
+      await write();
+    }).catch(async (error: unknown) => {
+      const normalized = normalizeBrowserLogStorageError(error);
+      this.error = normalized.message;
+      this.storageBlocked = normalized.code === 'capacity' || normalized.code === 'quota';
+      if (this.storageBlocked && this.segment?.finish === 'unknown') this.segment.finish = 'capacity';
+      this.active = false;
+      await this.releaseActiveWriterLock();
+    });
+
+    await this.operationChain;
+    return this.getStatus();
+  }
+
+  async appendSample(input: BrowserLogSampleInput): Promise<BrowserLogStatus> {
+    return this.enqueueWrite(async () => {
       const receivedAt = input.receivedAt ?? this.now();
       const sampleAt = Number.isFinite(input.sample.timestamp) ? input.sample.timestamp : receivedAt;
       const row = formatBrowserLogCsvRow(input.sample, receivedAt);
       const rowBytes = getUtf8ByteLength(row);
-      const willRotate = this.shouldRotate(sampleAt, rowBytes);
+      const willRotate = !this.segment || this.shouldRotate(sampleAt, rowBytes);
       const additionalBytes = rowBytes + (willRotate ? getUtf8ByteLength(BROWSER_LOG_CSV_HEADER) : 0);
 
       try {
@@ -221,7 +263,7 @@ export class BrowserLogWriter {
       }
 
       if (willRotate) {
-        await this.completeCurrentSegment(sampleAt, receivedAt);
+        if (this.segment) await this.completeCurrentSegment(sampleAt, receivedAt, 'rotate');
         await this.createSegment(sampleAt, receivedAt);
       }
 
@@ -229,6 +271,8 @@ export class BrowserLogWriter {
       this.pendingRows.push(row);
       this.pendingBytes += rowBytes;
       this.pendingDataRows++;
+      this.segment.firstRowAt ??= sampleAt;
+      this.segment.lastRowAt = sampleAt;
       this.segment.rowCount++;
       this.segment.sizeBytes += rowBytes;
       this.totalRowCount++;
@@ -239,46 +283,29 @@ export class BrowserLogWriter {
       if (this.pendingBytes >= this.flushBytes || this.pendingDataRows >= this.flushRows) {
         await this.flushPending();
       }
-    }).catch(async (error: unknown) => {
-      const normalized = normalizeBrowserLogStorageError(error);
-      this.error = normalized.message;
-      this.storageBlocked = normalized.code === 'capacity' || normalized.code === 'quota';
-      this.active = false;
-      await this.releaseActiveWriterLock();
     });
-
-    await this.operationChain;
-    return this.getStatus();
   }
 
-  async stop(stoppedAt: number = this.now()): Promise<BrowserLogStatus> {
-    await this.operationChain;
-    try {
-      await this.writerLock?.assertHeld();
+  async stop(stoppedAt: number = this.now(), reason: 'manual' | 'switch' = 'manual'): Promise<BrowserLogStatus> {
+    // A stop is a queue boundary. Drain earlier writes and reject later
+    // samples even if the last transaction fails and releases the lease.
+    return this.enqueueWrite(async () => {
       const emptySessionId = this.totalRowCount === 0 ? this.sessionId : null;
-      if (this.segment) {
-        await this.completeCurrentSegment(stoppedAt, stoppedAt);
-        this.segment = null;
-      }
-      this.active = false;
-      this.sessionEndedAt = stoppedAt;
-      this.sessionLastActivityAt = stoppedAt;
+      await this.finishSession(stoppedAt, stoppedAt, reason);
       if (emptySessionId) {
         await deleteBrowserLogSession(emptySessionId);
         this.resetCurrentSessionState();
       }
       await this.refreshStorageEstimate();
-      return this.getStatus();
-    } finally {
       await this.releaseActiveWriterLock();
-    }
+    });
   }
 
   async prepareExport(
     sessionId: BrowserLogExportScope = null,
     batchIndex: number = 0,
     createdAt: number = this.now(),
-    plan: BrowserLogExportPlan | null = null,
+    plan: BrowserLogExportPlan | null = null, includeInfo: BrowserLogExportPlan['includeInfo'] = false,
   ): Promise<BrowserLogPreparedArchive> {
     await this.initialize();
     await this.operationChain;
@@ -290,7 +317,7 @@ export class BrowserLogWriter {
           throw new Error('未確定ログを保存できないため、ZIPを作成できません。不要なログを削除して状態を更新してください。');
         }
       }
-      return createStoredBrowserLogArchive(sessionId, createdAt, batchIndex, plan);
+      return createStoredBrowserLogArchive(sessionId, createdAt, batchIndex, plan, includeInfo);
     });
   }
 
@@ -303,8 +330,10 @@ export class BrowserLogWriter {
       if (this.sessionId === sessionId) this.resetCurrentSessionState();
       await this.tryFinalizeInterruptedSession();
       await this.refreshCatalogAndEstimate();
-      this.error = null;
-      this.storageBlocked = false;
+      if (!this.segment) {
+        this.error = null;
+        this.storageBlocked = false;
+      }
       this.maintenanceNotice = '選択したアプリ内ログを削除しました。';
       return this.getStatus();
     });
@@ -330,6 +359,7 @@ export class BrowserLogWriter {
     await this.initialize();
     await this.operationChain;
     return this.withExclusiveLock(async () => {
+      if (!this.active && this.segment) await this.tryFinalizeInterruptedSession();
       await this.performMaintenanceAndRefresh(this.now());
       return this.getStatus();
     });
@@ -368,7 +398,7 @@ export class BrowserLogWriter {
   }
 
   private shouldRotate(sampleAt: number, nextRowBytes: number): boolean {
-    if (!this.segment) return false;
+    if (!this.segment?.rowCount) return false;
     return (
       sampleAt - this.segment.startedAt >= this.segmentDurationMs ||
       this.segment.sizeBytes + nextRowBytes > this.segmentMaxBytes
@@ -377,9 +407,11 @@ export class BrowserLogWriter {
 
   private async createSegment(startedAt: number, retentionAnchorAt: number): Promise<void> {
     if (!this.sessionId) throw new Error('アプリ内ログセッションが開始されていません');
-    const filename = `ulsa_ble_${formatBrowserLogFilenameTimestamp(startedAt)}_${String(this.segmentIndex + 1).padStart(2, '0')}.csv`;
+    const filename = `ulsa_${this.transport}_${formatBrowserLogFilenameTimestamp(startedAt)}_${String(this.segmentIndex + 1).padStart(2, '0')}.csv`;
     const headerBytes = getUtf8ByteLength(BROWSER_LOG_CSV_HEADER);
+    this.interrupted = undefined;
     this.segment = {
+      intervalMs: this.intervalMs, finish: 'unknown',
       id: `${this.sessionId}-${this.segmentIndex}`,
       sessionId: this.sessionId,
       filename,
@@ -398,12 +430,12 @@ export class BrowserLogWriter {
     await putBrowserLogSegment(this.segment);
   }
 
-  private async completeCurrentSegment(endedAt: number, retentionAnchorAt: number): Promise<void> {
+  private async completeCurrentSegment(endedAt: number, retentionAnchorAt: number, finish: BrowserLogSegmentRecord['finish'] = 'unknown'): Promise<void> {
     if (!this.segment) return;
     await this.flushPending();
     const completedSegment: BrowserLogSegmentRecord = {
       ...this.segment,
-      endedAt,
+      endedAt, finish, detectedAt: retentionAnchorAt,
       completed: true,
       retentionAnchorAt,
     };
@@ -437,27 +469,28 @@ export class BrowserLogWriter {
   }
 
   private async stopForStoragePolicy(
-    endedAt: number,
-    retentionAnchorAt: number,
-    error: BrowserLogStorageError,
+    endedAt: number, detectedAt: number, error: BrowserLogStorageError,
   ): Promise<void> {
-    try {
-      await this.completeCurrentSegment(endedAt, retentionAnchorAt);
-      this.segment = null;
-      this.sessionEndedAt = retentionAnchorAt;
-      this.sessionLastActivityAt = retentionAnchorAt;
-    } catch (flushError) {
-      const normalizedFlushError = normalizeBrowserLogStorageError(flushError);
-      this.error = normalizedFlushError.message;
-      this.storageBlocked = true;
-      this.active = false;
-      await this.releaseActiveWriterLock();
-      return;
-    }
     this.error = error.message;
     this.storageBlocked = true;
-    this.active = false;
+    await this.finishSession(endedAt, detectedAt, 'capacity');
     await this.releaseActiveWriterLock();
+  }
+
+  private async finishSession(
+    endedAt: number, detectedAt: number, reason: NonNullable<BrowserLogSegmentRecord['stopped']>,
+  ): Promise<void> {
+    if (this.segment) {
+      // Keep the initiating reason in memory if the final transaction fails.
+      this.segment.finish = reason;
+      await this.completeCurrentSegment(endedAt, detectedAt, reason);
+      this.segment = null;
+    } else if (this.interrupted) {
+      await putBrowserLogSegment({ ...this.interrupted, stopped: reason, retentionAnchorAt: detectedAt });
+    }
+    this.active = false;
+    this.sessionEndedAt = detectedAt;
+    this.sessionLastActivityAt = detectedAt;
   }
 
   private async ensureStorageAvailable(additionalBytes: number, checkOrigin: boolean): Promise<void> {
@@ -517,7 +550,7 @@ export class BrowserLogWriter {
 
     let summary = summarizeBrowserLogSegments(segments, this.retentionMs);
     const expiredSessions = summary.sessions.filter(
-      (session) => session.expiresAt <= now && (!this.active || session.sessionId !== this.sessionId),
+      (session) => session.expiresAt <= now && (session.sessionId !== this.sessionId || (!this.active && !this.segment)),
     );
     if (expiredSessions.length > 0) {
       await deleteBrowserLogSessions(expiredSessions.map((session) => session.sessionId));
@@ -555,11 +588,14 @@ export class BrowserLogWriter {
   private async tryFinalizeInterruptedSession(): Promise<void> {
     if (!this.segment) return;
     try {
-      const endedAt = this.now();
-      await this.completeCurrentSegment(endedAt, endedAt);
+      const savedAt = this.now();
+      const endedAt = this.lastSampleAt ?? savedAt;
+      await this.completeCurrentSegment(endedAt, savedAt, this.segment.finish);
       this.segment = null;
       this.sessionEndedAt = endedAt;
-      this.sessionLastActivityAt = endedAt;
+      this.sessionLastActivityAt = savedAt;
+      this.error = null;
+      this.storageBlocked = false;
     } catch {
       // Keep the original storage error and pending buffer for another recovery attempt.
     }
@@ -573,6 +609,8 @@ export class BrowserLogWriter {
     this.sessionLastActivityAt = null;
     this.segment = null;
     this.segmentIndex = 0;
+    this.interruptionCount = 0;
+    this.interrupted = undefined;
     this.completedSegmentCount = 0;
     this.pendingRows = [];
     this.pendingBytes = 0;

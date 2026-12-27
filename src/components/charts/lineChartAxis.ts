@@ -74,10 +74,10 @@ export const getXAxisLabelLayout = (
     return {
       interval: 0,
       rotate: 0,
-      margin: 8,
+      margin: Math.max(10, axisFontSize),
       gridBottom: '8px',
       align: 'center',
-      verticalAlign: 'middle',
+      verticalAlign: 'top',
       splitNumber: 1,
       timeLabelFormat: 'compact',
     };
@@ -100,12 +100,12 @@ export const getXAxisLabelLayout = (
   return {
     interval: Math.max(Math.ceil(labelCount / Math.max(horizontalTarget, 1)) - 1, 0),
     rotate: 0,
-    margin: 8,
+    margin: Math.max(10, axisFontSize),
     // containLabel reserves the horizontal time label extent. Keep only the
     // small visual inset instead of a second percentage-based gutter.
     gridBottom: '8px',
     align: 'center',
-    verticalAlign: 'middle',
+    verticalAlign: 'top',
     splitNumber: Math.max(horizontalTarget - 1, 1),
     timeLabelFormat,
   };

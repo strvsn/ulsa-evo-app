@@ -1,6 +1,12 @@
 import type { BrowserLogCatalogSummary, BrowserLogSegmentRecord } from './types';
 import { BROWSER_LOG_RETENTION_MS } from './policy';
 
+let sessionCounter = 0;
+
+// Native recovery matches BLE sessions by prefix and start time.
+export const createLogSessionId = (source: 'ble' | 'usb', timestampMs: number): string =>
+  `${source}-${timestampMs}-${String(++sessionCounter).padStart(4, '0')}`;
+
 export const EMPTY_BROWSER_LOG_CATALOG: BrowserLogCatalogSummary = {
   sessionCount: 0,
   segmentCount: 0,

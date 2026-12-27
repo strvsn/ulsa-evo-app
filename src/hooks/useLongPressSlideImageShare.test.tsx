@@ -8,10 +8,12 @@ vi.mock('../services/nativeSlideImageShare', () => ({
   shareNativeSlideImage: vi.fn().mockResolvedValue({ completed: true }),
 }));
 
+import { SlideShareAction } from '../components/slides/SlideShareAction';
 const Target = ({ active = true }: { active?: boolean }) => {
   const imageShare = useLongPressSlideImageShare(active);
   return (
     <div data-slide-image-card data-testid="image-card">
+      <SlideShareAction className="chart-fullscreen-button" imageShare={imageShare} />
       <div data-testid="image-target" {...imageShare.handlers}>
         <span>グラフ</span>
         <button type="button">単位</button>
@@ -30,6 +32,19 @@ describe('slide image long press', () => {
   });
 
   afterEach(() => vi.useRealTimers());
+
+  it('shares only the active card once from the accessible action', async () => {
+    const view = render(<Target />);
+    vi.spyOn(screen.getByTestId('image-card'), 'getBoundingClientRect').mockReturnValue({
+      x: 12, y: 34, width: 280, height: 240,
+    } as DOMRect);
+    const action = screen.getByRole('button', { name: '画像を共有' });
+    await act(async () => { fireEvent.click(action); fireEvent.click(action); });
+    expect(shareNativeSlideImage).toHaveBeenCalledTimes(1);
+    expect(shareNativeSlideImage).toHaveBeenCalledWith({ x: 12, y: 34, width: 280, height: 240 });
+    view.rerender(<Target active={false} />);
+    expect(screen.queryByRole('button', { name: '画像を共有' })).toBeNull();
+  });
 
   it('shares the visual target after a stationary long press', async () => {
     render(<Target />);

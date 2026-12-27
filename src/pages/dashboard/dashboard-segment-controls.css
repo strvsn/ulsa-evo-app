@@ -34,6 +34,7 @@
   min-height: 44px;
   min-block-size: 44px;
   flex: 0.88 1 0;
+  min-inline-size: 44px;
   --padding-start: 4px;
   --padding-end: 4px;
 }
@@ -112,4 +113,16 @@ ion-segment-button:is(.ios, .md).control-button[data-control-selection='on'] {
     min-height: 36px;
     font-size: 0.76rem;
   }
+}
+
+/* Reserve more room for the four-character label at larger system text sizes. */
+.dashboard-content .gauge-segment ion-segment-button {
+  flex: 1 1 0;
+  min-width: 44px;
+  --padding-start: 4px;
+  --padding-end: 4px;
+}
+
+.dashboard-content .gauge-segment ion-segment-button[value='temperature'] {
+  flex-grow: 1.4;
 }

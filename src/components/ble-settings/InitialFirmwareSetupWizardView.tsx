@@ -1,3 +1,7 @@
+import { supportsUsb } from '../../services/usb/transport';
+import {
+  detectBLEPlatform, isAndroidWebBrowser, isIosWebBrowser, unavailableBrowserHelp,
+} from '../../services/ble/platformDetector';
 import {
   IonHeader,
   IonModal,
@@ -6,19 +10,23 @@ import {
   IonToolbar,
 } from '@ionic/react';
 import {
+  ArrowUpRight,
+  Cable,
   CloudDownload,
   Copy,
+  Wifi,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Esp32OtaUploadProgress } from '../../services/ota/esp32OtaTransfer';
 import type { Esp32FirmwareReleaseOption } from '../../services/ota/firmwareReleaseCatalog';
 import { INITIAL_DEMO_SOFT_AP } from '../../services/ota/initialDemoOta';
-import { ControlIconButton, IonicControlButton } from '../controls';
-import type { OtaConnectionPhase } from './otaPanelHelpers';
+import { ControlIconButton, IonicControlButton, NativeControlButton } from '../controls';
+import { WIFI_JOIN_INSTRUCTION, type OtaConnectionPhase } from './otaPanelHelpers';
 import { FirmwareUpdateProduct as ProductVisual, type FirmwareProductStage as SetupStage } from './FirmwareUpdateProduct';
 import { firmwareUpdateError } from './firmwareUpdateError';
 import './styles/initial-firmware-setup-wizard.css';
+import './styles/initial-setup-routes.css';
 
 type Message = { text: string; role: 'status' | 'alert' } | null;
 
@@ -38,11 +46,14 @@ type Props = {
   transferBusy: boolean;
   uploadProgress: Esp32OtaUploadProgress | null;
   canUpload: boolean;
+  recovered?: boolean;
   setupComplete: boolean;
   transferComplete: boolean;
   message: Message;
   autoJoinAvailable: boolean;
   requiresManualBleConnection: boolean;
+  canSelectAfterTransfer?: boolean;
+  onReloadCatalog: () => void;
   onCacheFirmware: () => void;
   onStartUpdateNetwork: () => void;
   onRetryInitialConnection: () => void;
@@ -85,7 +96,7 @@ const emptyIntroConsents = (): Record<IntroConsentId, boolean> => ({
 
 const SetupProgress = ({ stage }: { stage: SetupStage }) => {
   if (stage === 'intro') return null;
-  const current = stage === 'download' ? 1 : stage === 'button' ? 2 : 3;
+  const current = stage === 'download' ? 1 : stage === 'button' || stage === 'connection' ? 2 : 3;
   return (
     <ol className="initial-setup-progress" aria-label="デモファームウェア設定の進捗">
       {['取得', '本体操作', 'インストール'].map((label, index) => {
@@ -99,6 +110,34 @@ const SetupProgress = ({ stage }: { stage: SetupStage }) => {
         );
       })}
     </ol>
+  );
+};
+
+// Only the technical site requests USB permission and verifies the selected device.
+const SetupRoutes = ({ onWifi }: { onWifi?: () => void }) => {
+  const nav = globalThis.navigator as Navigator & {
+    usb?: { requestDevice?: unknown };
+    serial?: { requestPort?: unknown };
+  };
+  const android = isAndroidWebBrowser();
+  const localUsb = globalThis.isSecureContext && globalThis.crypto?.subtle &&
+    typeof (android ? nav?.usb?.requestDevice : nav?.serial?.requestPort) === 'function';
+  const href = localUsb ? 'https://ulsa-evo.strvsn.net/firmware/'
+    : 'https://ulsa-evo.strvsn.net/manual/app-installation/#usb-write';
+  return (
+    <div className="initial-setup-routes" role="group" aria-label="デモファームウェアの導入方法">
+      {onWifi && <NativeControlButton controlSize="S80" onClick={onWifi}>
+        <Wifi size={24} strokeWidth={1.7} aria-hidden="true" />
+        <strong>Wi-Fiで導入</strong>
+        <small>下の4項目を確認</small>
+      </NativeControlButton>}
+      <a href={href} target="_blank" rel="noopener noreferrer" title="新しいタブで開く">
+        <Cable size={24} strokeWidth={1.7} aria-hidden="true" />
+        <strong>{localUsb ? 'USBで書き込む' : 'PCでUSB書き込み'}</strong>
+        <small>{localUsb ? <>{android && <>一部端末非対応<br /></>}ESP32の設定を初期化</> : '対応PCでの手順を見る'}</small>
+        <ArrowUpRight className="initial-setup-external" size={15} aria-hidden="true" />
+      </a>
+    </div>
   );
 };
 
@@ -126,8 +165,8 @@ export const InitialFirmwareSetupWizardView = ({
   firmwareCatalogBusy, firmwareDownloadBusy, selectedFirmwareReady,
   canDownloadFirmware, connectionFlowBusy, connectionPhase, networkReady,
   canStartUpdateNetwork, transferBusy, uploadProgress, canUpload,
-  setupComplete, transferComplete, message, autoJoinAvailable, requiresManualBleConnection,
-  onCacheFirmware, onStartUpdateNetwork, onRetryInitialConnection, onUpload, onRetryVerification,
+  recovered, setupComplete, transferComplete, message, autoJoinAvailable, requiresManualBleConnection, canSelectAfterTransfer,
+  onReloadCatalog, onCacheFirmware, onStartUpdateNetwork, onRetryInitialConnection, onUpload, onRetryVerification,
   onHideNextTimeChange = () => undefined, onDismiss,
 }: Props) => {
   const [introComplete, setIntroComplete] = useState(false);
@@ -135,6 +174,7 @@ export const InitialFirmwareSetupWizardView = ({
   const [hideNextTime, setHideNextTime] = useState(defaultHideNextTime);
   const [passwordCopyMessage, setPasswordCopyMessage] = useState('');
   const dismissedRef = useRef(false);
+  const consentsRef = useRef<HTMLDivElement>(null);
   const wasOpenRef = useRef(false);
   const downloadAttemptedRef = useRef(false);
   const copyWifiPassword = async () => {
@@ -149,7 +189,7 @@ export const InitialFirmwareSetupWizardView = ({
   const connectionStage = connectionPhase === 'softAp' || connectionPhase === 'iosPrompt' || connectionPhase === 'wifi';
   const introConsentAccepted = INTRO_CONSENTS.every(({ id }) => introConsents[id]);
   const userError = message?.role === 'alert' ? firmwareUpdateError(message.text) : null;
-  const stage: SetupStage = !introComplete ? 'intro'
+  const stage: SetupStage = !introComplete && !setupComplete && !transferComplete && !transferBusy ? 'intro'
     : setupComplete ? 'complete'
       : transferComplete && !transferBusy ? 'verification'
         : transferBusy || networkReady ? 'transfer'
@@ -165,7 +205,7 @@ export const InitialFirmwareSetupWizardView = ({
             : stage === 'transfer' && measuredPercent === undefined ? 30_000 : undefined;
   const busyText = stage === 'download' ? '更新データを準備しています'
     : stage === 'connection' && connectionPhase === 'iosPrompt'
-      ? 'iPhoneのWi-Fi接続確認で「接続」を選んでください。'
+      ? WIFI_JOIN_INSTRUCTION
       : stage === 'connection' && connectionPhase === 'softAp' ? '更新用Wi-Fiの起動を待っています'
         : stage === 'connection' ? '本体との接続を確認しています'
           : transferComplete ? requiresManualBleConnection
@@ -191,6 +231,20 @@ export const InitialFirmwareSetupWizardView = ({
     onCacheFirmware();
   }, [canDownloadFirmware, firmwareDownloadBusy, introComplete, isOpen, onCacheFirmware, selectedFirmwareReady]);
 
+  const usbHelp = supportsUsb()
+    ? 'USB計測対応の初期ファームウェアなら、右上の×で閉じて「USB」を選ぶだけで計測できます。'
+    : null;
+  const showRoutes = stage === 'intro' && !transferBusy && !transferComplete && !setupComplete &&
+    (requiresManualBleConnection || !initialSetupSupported) &&
+    !isIosWebBrowser() && detectBLEPlatform() !== 'capacitor';
+
+  const focusConsent = () => {
+    const list = consentsRef.current;
+    const next = list?.querySelector<HTMLInputElement>('input:not(:checked)') ?? list?.querySelector('input');
+    next?.focus();
+    list?.scrollIntoView?.({ block: 'nearest' });
+  };
+
   const close = () => {
     if (dismissedRef.current) return;
     dismissedRef.current = true;
@@ -200,7 +254,7 @@ export const InitialFirmwareSetupWizardView = ({
 
   return (
     <IonModal isOpen={isOpen} canDismiss backdropDismiss={!busy} aria-label="アプリ連携の準備"
-      onDidDismiss={close} className="initial-firmware-setup-modal">
+      onDidDismiss={close} className={showRoutes ? 'initial-firmware-setup-modal has-routes' : 'initial-firmware-setup-modal'}>
       <div className="initial-firmware-setup-surface">
         <IonHeader>
           <IonToolbar>
@@ -217,13 +271,28 @@ export const InitialFirmwareSetupWizardView = ({
             <section className="initial-setup-stage" aria-live="polite">
               <ProductVisual key={stage} stage={stage} showPendingCue={stage === 'button'} pendingLedColor="green" />
 
-              {stage === 'intro' && <>
-                <h2>アプリ接続にはファームウェア更新が必要です</h2>
-                <p className="initial-setup-intro-copy">
-                  <span>開梱時、ULSA EVOには、基本機能のみが実装された「工場出荷ファーム」がインストールされています。</span>
-                  <span>アプリ連携によるワイヤレス接続やログ機能を利用するには、「デモファームウェア」のインストールが必要です。以下の項目をご確認のうえ、インストールへお進みください。</span>
-                </p>
-                <div className="initial-setup-consent-list" role="group" aria-label="デモファームウェア利用条件">
+              {stage === 'intro' && !initialSetupSupported && <>
+                <h2>{unavailableBrowserHelp(true)}</h2>
+                {usbHelp && <p className="initial-setup-intro-copy">{usbHelp}</p>}
+                {showRoutes && <SetupRoutes />}
+              </>}
+              {stage === 'intro' && initialSetupSupported && <>
+                {showRoutes ? <>
+                  <h2>デモファームウェアを導入</h2>
+                  <p className="initial-setup-intro-copy">
+                    <span>工場出荷時の本体は基本機能のみです。<br />BLEで接続するには、本体にデモファームウェアをインストールしてください。</span>
+                    <span>{usbHelp ?? '導入済みなら右上の×で閉じます。'}</span>
+                  </p>
+                  <SetupRoutes onWifi={focusConsent} />
+                </> : <>
+                  <h2>ULSA EVOをアプリと連携するには</h2>
+                  <p className="initial-setup-intro-copy">
+                    <span>工場出荷時のULSA EVOには、基本機能のみが搭載されています。</span>
+                    <span>BLEで接続するには、本体にデモファームウェアをインストールしてください。</span>
+                    <span>{usbHelp ?? 'インストール済みの方は右上の×で閉じてください。'}</span>
+                  </p>
+                </>}
+                <div ref={consentsRef} className="initial-setup-consent-list" role="group" aria-label="デモファームウェア利用条件">
                   {INTRO_CONSENTS.map(({ id, title, detail }) => (
                     <label key={id} className="initial-setup-consent-item">
                       <input type="checkbox" checked={introConsents[id]}
@@ -237,18 +306,20 @@ export const InitialFirmwareSetupWizardView = ({
                 </div></>}
 
               {stage === 'download' && <><p className="initial-setup-eyebrow">ステップ1</p>
-                <h2>更新データを準備しています</h2>
-                <p>{!initialSetupSupported ? 'この端末では更新できません。iPhoneアプリか対応するパソコンのブラウザを使用してください。'
-                  : selectedRelease ? '準備が終わるまでお待ちください。' : '更新情報を確認しています。'}</p></>}
+                <h2>{userError && !busy ? '更新データを準備できませんでした' : '更新データを準備しています'}</h2>
+                {!userError && <p>{!initialSetupSupported ? unavailableBrowserHelp(true)
+                  : selectedRelease ? '準備が終わるまでお待ちください。' : '更新情報を確認しています。'}</p>}</>}
 
               {stage === 'button' && <><p className="initial-setup-eyebrow">ステップ2</p>
                 <h2>本体ボタンを押し続けてください</h2>
                 <p>緑点滅から白く点灯するまで約3秒押し、白点灯を確認したらボタンを離して「白く点灯したので次へ」を押してください。</p></>}
 
-              {stage === 'connection' && <><p className="initial-setup-eyebrow">接続中</p>
-                <h2>{userError ? '更新用Wi-Fiを確認できません' : autoJoinAvailable ? '本体に接続しています' : '更新用Wi-Fiへ接続'}</h2>
-                <p>{userError
-                  ? `本体が白点灯なら、${autoJoinAvailable ? 'iPhone' : '端末'}のWi-Fi設定で ${INITIAL_DEMO_SOFT_AP.ssid} に接続し、この画面で接続を再確認してください。`
+              {stage === 'connection' && <><p className="initial-setup-eyebrow">{requiresManualBleConnection && !busy ? 'ステップ2' : '接続中'}</p>
+                <h2>{userError ? requiresManualBleConnection ? '本体との通信を確認できません' : '更新用Wi-Fiを確認できません' : autoJoinAvailable ? '本体に接続しています' : '更新用Wi-Fiへ接続'}</h2>
+                <p>{requiresManualBleConnection
+                  ? `Wi-Fi設定で ${INITIAL_DEMO_SOFT_AP.ssid} に接続し、「インターネットなし」でも接続を維持してください。この画面に戻り「本体との通信を確認」を押します。`
+                  : userError
+                  ? `本体が白く点灯している場合は、Wi-Fi設定で ${INITIAL_DEMO_SOFT_AP.ssid} に接続し、この画面で接続を再確認してください。`
                   : autoJoinAvailable
                   ? 'アプリが本体へ接続しています。'
                   : `端末のWi-Fi設定で ${INITIAL_DEMO_SOFT_AP.ssid} を選び、下のパスワードで接続してから、この画面に戻ってください。`}</p>
@@ -261,6 +332,9 @@ export const InitialFirmwareSetupWizardView = ({
                     </span>
                   </IonicControlButton>
                   {passwordCopyMessage && <small role="status">{passwordCopyMessage}</small>}
+                  {requiresManualBleConnection && !userError && <small>
+                    本体と通信するため、ローカルネットワークへのアクセスを求められたら許可してください。
+                  </small>}
                 </div>}</>}
 
               {stage === 'transfer' && <><p className="initial-setup-eyebrow">ステップ3</p>
@@ -268,6 +342,7 @@ export const InitialFirmwareSetupWizardView = ({
                   ? '転送を完了しています' : '本体の起動を確認しています'
                   : transferBusy ? 'インストール中' : 'デモファームウェアをインストール'}</h2>
                 <p>{transferBusy || transferComplete ? '本体の電源を切らずにお待ちください。'
+                  : requiresManualBleConnection ? '本体との通信を確認しました。「インストール」を押すと転送が始まります。更新中は電源を切らないでください。'
                   : '「インストール」を押してください。更新中は本体の電源を切らないでください。'}</p>
                 {transferBusy && !transferComplete && <div className="initial-setup-transfer-row">
                   <div className="initial-setup-transfer-progress" role="progressbar"
@@ -280,14 +355,16 @@ export const InitialFirmwareSetupWizardView = ({
 
               {stage === 'verification' && <>
                 <p className="initial-setup-eyebrow">{requiresManualBleConnection ? '次の操作' : '起動確認'}</p>
-                <h2>{requiresManualBleConnection ? '本体へ接続してください' : 'アプリ連携を確認'}</h2>
+                <h2>{requiresManualBleConnection ? '転送完了' : 'アプリ連携を確認'}</h2>
                 <p>{requiresManualBleConnection
-                  ? '更新データの転送は完了しました。Web版では自動接続されません。本体の再起動後、このダイアログを閉じて画面上部の「BLEデバイス」を押し、ULSA EVOへ接続してください。'
+                  ? canSelectAfterTransfer ? userError ? 'もう一度選ぶか、画面を閉じて「本体に接続」を押してください。再転送は不要です。' : '本体が再起動したら、一覧から更新した本体を選んでください。' : 'Web版は自動接続されません。本体が再起動したら、この画面を閉じて上部の「本体に接続」を押してください。'
                   : 'インストールは完了しました。本体への接続を確認します。'}</p>
               </>}
 
               {stage === 'complete' && <><p className="initial-setup-eyebrow">完了</p>
-                <h2>セットアップ完了</h2><p>アプリ連携による計測を開始できます。</p></>}
+                {recovered ? <><h2>接続した本体の起動を確認しました</h2>
+                  <p>デモファームウェアのバージョンとビルドが一致しました。計測する本体をご確認ください。</p></>
+                  : <><h2>セットアップ完了</h2><p>アプリ連携による計測を開始できます。</p></>}</>}
 
               {userError && stage !== 'intro' && <p className="initial-setup-message" role="alert"
                 aria-live="assertive">{userError}</p>}
@@ -305,7 +382,7 @@ export const InitialFirmwareSetupWizardView = ({
                   : <IonSpinner name="crescent" aria-hidden="true" />}
                 <span>{busyText}</span>
               </p>}
-              {stage === 'intro' && <IonicControlButton controlSize="M44" controlVariant="primary" tone="accent"
+              {stage === 'intro' && initialSetupSupported && <IonicControlButton controlSize="M44" controlVariant="primary" tone="accent"
                 expand="block" onClick={() => {
                   onHideNextTimeChange(hideNextTime);
                   setIntroComplete(true);
@@ -315,25 +392,30 @@ export const InitialFirmwareSetupWizardView = ({
               {stage === 'download' && userError && !busy &&
                 <IonicControlButton controlSize="M44" controlVariant="primary" tone="accent"
                   expand="block" onClick={() => {
-                    downloadAttemptedRef.current = true;
-                    onCacheFirmware();
-                  }} disabled={!canDownloadFirmware}>
+                    if (!selectedRelease) {
+                      downloadAttemptedRef.current = false;
+                      onReloadCatalog();
+                    } else {
+                      downloadAttemptedRef.current = true;
+                      onCacheFirmware();
+                    }
+                  }} disabled={!initialSetupSupported || (!!selectedRelease && !canDownloadFirmware)}>
                   <CloudDownload className="ulsa-icon" size={18} aria-hidden="true" />もう一度試す
                 </IonicControlButton>}
               {stage === 'button' && !connectionFlowBusy && <IonicControlButton controlSize="M44"
                 controlVariant="primary" tone="accent" expand="block" onClick={onStartUpdateNetwork} disabled={!canStartUpdateNetwork}>
                 白く点灯したので次へ
               </IonicControlButton>}
-              {stage === 'connection' && userError && !busy &&
+              {stage === 'connection' && (userError || requiresManualBleConnection) && !busy &&
                 <IonicControlButton controlSize="M44" controlVariant="primary" tone="accent"
                   expand="block" onClick={onRetryInitialConnection} disabled={!canStartUpdateNetwork}>
-                  接続を再確認
+                  {requiresManualBleConnection ? '本体との通信を確認' : '接続を再確認'}
                 </IonicControlButton>}
               {stage === 'transfer' && !transferBusy && <IonicControlButton controlSize="M44" controlVariant="primary"
                 tone="accent" expand="block" onClick={onUpload} disabled={!canUpload}>インストール</IonicControlButton>}
               {stage === 'verification' && !transferBusy && <IonicControlButton controlSize="M44" controlVariant="primary"
-                tone="accent" expand="block" onClick={requiresManualBleConnection ? close : onRetryVerification}>
-                {requiresManualBleConnection ? 'ダイアログを閉じる' : '本体との接続を再確認'}
+                tone="accent" expand="block" onClick={requiresManualBleConnection && !canSelectAfterTransfer ? close : onRetryVerification}>
+                {requiresManualBleConnection ? canSelectAfterTransfer ? '本体を選んで接続' : '閉じて計測画面へ' : '本体との接続を再確認'}
               </IonicControlButton>}
               {stage === 'complete' && <IonicControlButton controlSize="M44" controlVariant="primary" tone="accent"
                 expand="block" onClick={close}>計測をはじめる</IonicControlButton>}

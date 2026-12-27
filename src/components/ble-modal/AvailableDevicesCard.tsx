@@ -10,10 +10,13 @@ import {
 import { bulbOutline } from 'ionicons/icons';
 import { RadioTower } from 'lucide-react';
 import type { BLEDeviceInfo } from '../../hooks/useBLE';
+import { localAlias } from '../ble-settings/deviceAliasStore';
+import { formatProductSerialForDisplay } from '../../services/nfc/routing';
 import BLESignalStrength from '../BLESignalStrength';
 import { NativeControlButton } from '../controls';
 
 type AvailableDevicesCardProps = {
+  webBluetooth?: boolean;
   devices: BLEDeviceInfo[];
   canSelectDevice: boolean;
   canIdentifyDevice: boolean;
@@ -121,6 +124,7 @@ const formatDeviceMeta = (device: BLEDeviceInfo): string => {
 };
 
 export const AvailableDevicesCard = ({
+  webBluetooth,
   devices,
   canSelectDevice,
   canIdentifyDevice,
@@ -134,6 +138,8 @@ export const AvailableDevicesCard = ({
         {devices.map((device) => {
           const deviceMeta = formatDeviceMeta(device);
           const deviceName = device.name || '不明なデバイス';
+          const alias = localAlias(device.routingId);
+          const advertisedSerial = formatProductSerialForDisplay(device.routingId);
           return (
             <IonCard
               key={device.deviceId}
@@ -148,9 +154,11 @@ export const AvailableDevicesCard = ({
                   <RadioTower className="ulsa-icon" size={20} strokeWidth={1.8} />
                 </span>
                 <IonLabel>
-                  <h2>{deviceName}</h2>
+                  <h2>{alias && <bdi>{alias} · </bdi>}{deviceName}</h2>
                   {deviceMeta && <p>{deviceMeta}</p>}
-                  <p className="device-id">{device.deviceId}</p>
+                  {advertisedSerial
+                    ? <p className="ble-device-serial">SN: {advertisedSerial}</p>
+                    : <p className="device-id">端末内ID（{webBluetooth ? 'Web版ではSNを取得できません' : 'SN未取得'}）: {device.deviceId}</p>}
                 </IonLabel>
                 <span slot="end" className="ble-device-signal-slot">
                   <BLESignalStrength rssi={device.rssi} className="ble-device-signal" />

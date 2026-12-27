@@ -1,3 +1,4 @@
+import { unavailableBrowserHelp } from '../../services/ble/platformDetector';
 import { IonIcon, IonSpinner, } from '@ionic/react';
 import { alertCircle, close } from 'ionicons/icons';
 import { RadioTower, Unplug } from 'lucide-react';
@@ -17,7 +18,7 @@ type OverviewPanelProps = {
     platformInfo: BLEPlatformInfo | null;
     onClearError: () => void;
 };
-export const OverviewPanel = ({ connectionState, dataState, connectedDevice, parseErrorStats, error, isBusy, isSupported, onClearError, }: OverviewPanelProps) => (<>
+export const OverviewPanel = ({ connectionState, dataState, connectedDevice, parseErrorStats, error, isBusy, isSupported, platformInfo, onClearError, }: OverviewPanelProps) => (<>
     <SectionCard title="接続概要" icon={<RadioTower className="ulsa-icon" size={19} strokeWidth={1.8} aria-hidden="true"/>}>
       <StatusSummary>
         {false}
@@ -32,11 +33,13 @@ export const OverviewPanel = ({ connectionState, dataState, connectedDevice, par
           <span>{getConnectionStatusText(connectionState, dataState)}</span>
         </span>
       </div>
-      {!isSupported && (<div className="ble-settings-message danger" role="alert">
+      {!isSupported && platformInfo?.adapterType === 'none' && (<div className="ble-settings-message danger" role="alert">
           <IonIcon icon={alertCircle}/>
-          <span>このブラウザ/デバイスではBLEがサポートされていません</span>
+          <span>{platformInfo.secureContext === false
+            ? '本体への接続にはHTTPSが必要です。公式のアプリページを開いてください。'
+            : unavailableBrowserHelp()}</span>
         </div>)}
-      {error && (<div className="ble-settings-message warning" role="alert">
+      {error && platformInfo?.adapterType !== 'none' && (<div className="ble-settings-message danger" role="alert">
           <IonIcon icon={alertCircle}/>
           <span>{error}</span>
           <IonicControlButton fill="clear" controlSize="C36" controlVariant="ghost" onClick={onClearError} aria-label="BLEエラーを閉じる">

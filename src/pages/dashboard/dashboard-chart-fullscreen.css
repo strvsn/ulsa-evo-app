@@ -36,6 +36,12 @@
   line-height: 1;
 }
 
+@media (max-width: 390px) {
+  .time-scale-buttons .chart-scale-indicator {
+    padding-inline: 4px;
+  }
+}
+
 .dashboard-content.light-theme .chart-fullscreen-button {
   background: rgba(255, 255, 255, 0.76);
   border-color: var(--instrument-border);

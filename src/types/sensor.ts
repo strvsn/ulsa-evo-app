@@ -20,8 +20,6 @@ export interface SensorSetters {
 export interface SensorBufferRefs {
     referenceWindSpeedWindowRef?: React.MutableRefObject<ReferenceWindSpeedWindow>;
     windSpeedBufferRef: React.MutableRefObject<NumericRingBuffer>;
-    windSpeedABufferRef: React.MutableRefObject<NumericRingBuffer>;
-    windSpeedBBufferRef: React.MutableRefObject<NumericRingBuffer>;
     windDirectionBufferRef: React.MutableRefObject<NumericRingBuffer>;
     temperatureBufferRef: React.MutableRefObject<NumericRingBuffer>;
     soundSpeedBufferRef: React.MutableRefObject<NumericRingBuffer>;
@@ -30,16 +28,17 @@ export interface SensorBufferRefs {
 }
 export interface SensorBuffers {
     windSpeedBuffer: NumericRingBuffer;
-    windSpeedABuffer: NumericRingBuffer;
-    windSpeedBBuffer: NumericRingBuffer;
     windDirectionBuffer: NumericRingBuffer;
     temperatureBuffer: NumericRingBuffer;
     soundSpeedBuffer: NumericRingBuffer;
     timestampBuffer: RingBuffer<string>;
     timestampMsBuffer: RingBuffer<number>;
 }
+export type UnchangedDisplayListener = (update: SensorDisplayUpdate, values: SensorValues) => void;
+export type SubscribeUnchangedDisplay = (listener: UnchangedDisplayListener) => () => void;
 export interface UseSensorDataReturn {
     values: SensorValues;
+    subscribeUnchangedDisplay: SubscribeUnchangedDisplay;
     getPresentationValues: () => SensorValues;
     subscribePresentationValues: (listener: (values: SensorValues) => void) => () => void;
     bufferRefs: SensorBufferRefs;

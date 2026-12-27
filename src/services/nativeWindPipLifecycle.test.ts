@@ -47,8 +47,12 @@ describe('native Wind PiP background lifecycle', () => {
 
   it('keeps direction and speed inside the gauge and the requested four metrics in the left column', () => {
     expect(rendererSource).toContain('drawGaugeCenterMetrics(');
-    expect(rendererSource).toContain('let direction = live ? "\\(Int(frame.peakDirectionDegrees.rounded()))°" : "--"');
-    expect(rendererSource).toContain('let speed = live ? formatSpeed(frame.speedMps, unit: snapshot.windSpeedUnit) : "--"');
+    expect(rendererSource).toContain('let angle = (snapshot.windDirectionDegrees ?? 0).truncatingRemainder(dividingBy: 360)');
+    expect(rendererSource).toContain('let direction = snapshot.hasDisplayWindDirection ?');
+    const center = rendererSource.split('private func drawGaugeCenterMetrics(')[1].split('private func')[0];
+    expect(center).not.toContain('frame.');
+    expect(rendererSource).toContain('hasLiveData && (windSpeedMps ?? 0) > 0');
+    expect(rendererSource).toContain('let speed = live ? formatOptionalSpeed(snapshot.windSpeedMps, unit: snapshot.windSpeedUnit) : "--"');
     for (const label of ['音速', '音仮温度', '正面風速成分', '10分平均風速']) {
       expect(rendererSource).toContain(`label: "${label}"`);
     }
@@ -58,7 +62,9 @@ describe('native Wind PiP background lifecycle', () => {
     expect(rendererSource).toContain('font: .systemFont(ofSize: 23, weight: .semibold)');
     expect(rendererSource).toContain('font: .monospacedDigitSystemFont(ofSize: 35, weight: .bold)');
     expect(rendererSource).toContain('font: .systemFont(ofSize: status.text == "LIVE" ? 39 : 22, weight: .bold)');
-    expect(rendererSource).toContain('let font = UIFont.systemFont(ofSize: state == .error && detail != nil ? 18 : 23, weight: .bold)');
+    expect(rendererSource).toContain('case .ready: stateText = detail ?? "待機"');
+    expect(rendererSource).toContain('case .error: stateText = detail ?? "異常"');
+    expect(rendererSource).toContain('let font = UIFont.systemFont(ofSize: detail != nil ? 18 : 23, weight: .bold)');
     const logBadgeSource = rendererSource.split('private func drawLogBadge(', 2)[1]
       .split('private func semanticColors(', 1)[0];
     expect(logBadgeSource).not.toContain('fillEllipse');

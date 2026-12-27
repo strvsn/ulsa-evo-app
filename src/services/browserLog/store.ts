@@ -221,34 +221,32 @@ export const streamBrowserLogChunks = async (
   const db = await openBrowserLogDb();
   const transaction = db.transaction(CHUNK_STORE, 'readonly');
   const index = transaction.objectStore(CHUNK_STORE).index(SEGMENT_CHUNK_ORDER_INDEX);
-  const range = IDBKeyRange.bound(
-    [segmentId, 0],
-    [segmentId, Number.MAX_SAFE_INTEGER],
-  );
-
+  // Keep a single snapshot, with bounded reads instead of one event per chunk.
+  const batchSize = 32;
+  const upper = [segmentId, Number.MAX_SAFE_INTEGER];
   await new Promise<void>((resolve, reject) => {
-    const request = index.openCursor(range);
-    request.onsuccess = () => {
-      const cursor = request.result;
-      if (!cursor) {
-        resolve();
-        return;
-      }
-      try {
-        onChunk(cursor.value as BrowserLogChunkRecord);
-        cursor.continue();
-      } catch (error) {
-        reject(error);
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB chunk stream aborted'));
+    const read = (first: number) => {
+      const range = IDBKeyRange.bound([segmentId, first], upper);
+      const request = index.getAll(range, batchSize);
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB chunk stream failed'));
+      request.onsuccess = () => {
         try {
+          const batch: BrowserLogChunkRecord[] = request.result;
+          for (const chunk of batch) onChunk(chunk);
+          if (batch.length < batchSize) return;
+          const last = batch[batch.length - 1].chunkIndex;
+          if (!Number.isSafeInteger(last) || last < first) throw new Error('Invalid log chunk index');
+          if (last < Number.MAX_SAFE_INTEGER) read(last + 1);
+        } catch (error) {
+          reject(error);
           transaction.abort();
-        } catch {
-          // The transaction may already be completing after the callback failure.
         }
-      }
+      };
     };
-    request.onerror = () => reject(request.error ?? new Error('IndexedDB chunk stream failed'));
+    read(0);
   });
-  await transactionDone(transaction);
 };
 
 interface BrowserLogLeaseRecord {

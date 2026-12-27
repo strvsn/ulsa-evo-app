@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "status": "release",
   "product": "ulsa-evo-app",
-  "version": "1.2.1",
-  "iosMarketingVersion": "1.2.1",
-  "releaseTag": "ulsa-evo-app-v1.2.1",
-  "sourceSnapshotSha256": "bed384fb046343b3a2158d71d97b974ce427cc341fbb95091c0b5faf7da7867b",
+  "version": "1.3.0",
+  "iosMarketingVersion": "1.3.0",
+  "releaseTag": "ulsa-evo-app-v1.3.0",
+  "sourceSnapshotSha256": "ef30d26d56d5246f6ca7cb4cd0620d21ef51c4f569faa73866da33c5227b2c08",
   "files": [
     {
       "path": ".browserslistrc",
@@ -58,9 +58,19 @@
       "sha256": "8371ac21c8af88160b6c7040c728c9c741a6649085b9d401a669e424a16c0e5e"
     },
     {
+      "path": "contracts/shipping-report-v1.fixture.json",
+      "size": 4162,
+      "sha256": "3f77cc97c350f5dda6a0c34d0b16bcdde5382b253e0bf094e4b8d3b6860db3c1"
+    },
+    {
+      "path": "contracts/shipping-report-v1.md",
+      "size": 7365,
+      "sha256": "dc6ffbf84c3ca69d7527fc7b91f7ed4bda25d2a12c0448cb6e70ae9f3e1ae669"
+    },
+    {
       "path": "contracts/ulsa-evo-ble-contract.json",
-      "size": 3619,
-      "sha256": "e998626f5b03e54c6e427498bb4542394236907890e611b8beeb45de7ae8f512"
+      "size": 3923,
+      "sha256": "f45967acf169e52b096fd37efd5ce1caaba134b340e74876fe369c901162bda3"
     },
     {
       "path": "CONTRIBUTING.md",
@@ -89,18 +99,18 @@
     },
     {
       "path": "cypress/e2e/control-height-normalization.cy.ts",
-      "size": 2581,
-      "sha256": "854add56cf5477db9f3bc8349dc2db5d455a33a1efd85e3bb851e377670386eb"
+      "size": 5523,
+      "sha256": "dc28eabd8249dddbe6533993e155214c2a89ed314bf24cc7e681b31f61dbd62a"
     },
     {
       "path": "cypress/e2e/drawer-compact-actions.cy.ts",
-      "size": 4516,
-      "sha256": "c5cc7a47f29fa55507933bdfd64045039bc28b5f4a4c82f92df47a350e22e280"
+      "size": 8704,
+      "sha256": "0843e01ab9829b2632f6d3e19380aa68f4d9fe5e65976ec2c49937b8fa70949c"
     },
     {
       "path": "cypress/e2e/drawer-responsive-layout.cy.ts",
-      "size": 15376,
-      "sha256": "d98cfc06ce82fe32a75a7b6e47ab094bdfb2d11b26a3e689ed5ac47ac13dd865"
+      "size": 17733,
+      "sha256": "d75c4ee9c52152dc3d5e5357af30a577beb8cf17962fae297bf92bf5e8a15a69"
     },
     {
       "path": "cypress/e2e/firmware-update-wizard.cy.ts",
@@ -114,8 +124,8 @@
     },
     {
       "path": "cypress/e2e/log-recording-card.cy.ts",
-      "size": 2201,
-      "sha256": "f20390429c4a714014b4bfdc2dd076f26cc70dceb0a704b593fe17e648f28fcd"
+      "size": 2412,
+      "sha256": "7d1c20698d4bde602c06815c282205e55d68ff0be439fd2af0f1c11344b26f93"
     },
     {
       "path": "cypress/e2e/metric-value-alignment.cy.ts",
@@ -123,9 +133,19 @@
       "sha256": "8e19de99dd4e16fbac0dedd6b14e00cba2bf9f1c6f2cb2c5d2b1048ec32f8b06"
     },
     {
+      "path": "cypress/e2e/shipping-report.cy.ts",
+      "size": 13881,
+      "sha256": "1652cb1a878f6ef05156c96f1734f50cbd96b8fbb880ee4499df2b748414cb1c"
+    },
+    {
       "path": "cypress/e2e/test.cy.ts",
-      "size": 24048,
-      "sha256": "05a2437420cced74105a9132ad42d4d1a1268546d0328437303ac2b21d7c054f"
+      "size": 29712,
+      "sha256": "e5cfddb0030357fd029be8531f363247f029e95330926f644d2be6c6bc344bb5"
+    },
+    {
+      "path": "cypress/e2e/web-navigation.cy.ts",
+      "size": 1853,
+      "sha256": "41bde03d00378f3cb6a838d7a1842bd6ec269fb086395c4c1badfbd90fefb9f5"
     },
     {
       "path": "cypress/firmware-update-harness.html",
@@ -148,6 +168,11 @@
       "sha256": "5adc0fac3898d70af70215399543086259ddd922d52ea386eb7c214f3ffce606"
     },
     {
+      "path": "cypress/shipping-report-harness.html",
+      "size": 305,
+      "sha256": "face33c56cd3a9742b14ff224d0ec273b2b927eb830429790441b244d5337ed0"
+    },
+    {
       "path": "cypress/support/ble-device-list-harness.tsx",
       "size": 2223,
       "sha256": "64bcc39182db9d44f34ffbca0ebb14f4fb6b6b73edf9d5c365ca6e72e4a51c2a"
@@ -159,8 +184,8 @@
     },
     {
       "path": "cypress/support/drawer-layout-fixture.ts",
-      "size": 11805,
-      "sha256": "1d59ff0e4af536fd7732ec312f7218fd5ac036cc6abfb98d8720f5edf4c05b7d"
+      "size": 11765,
+      "sha256": "3e963bae15488e48c91c4dc5c651a1f2425b628446e6cd667ca6fa3c542ecd20"
     },
     {
       "path": "cypress/support/drawer-layout-geometry.ts",
@@ -169,13 +194,13 @@
     },
     {
       "path": "cypress/support/drawer-layout-harness.tsx",
-      "size": 2136,
-      "sha256": "b0d887699e008dd4d473774895d74691676f1e63d33a4f16e4864cabb8b8b896"
+      "size": 2761,
+      "sha256": "03b064601e3c555a44b5605c25133bb4b4f2124ee428ac1b7d5cdf142854097b"
     },
     {
       "path": "cypress/support/drawer-layout-scenarios.ts",
-      "size": 1498,
-      "sha256": "a6db4ed6dbf2733ce4680653190d3e956544a24d64d2b9d17a1caecf734363d0"
+      "size": 1489,
+      "sha256": "6489511cb72ed4e4fede7e55ceecf2af35f51b85b05cdc21150617b53020c437"
     },
     {
       "path": "cypress/support/e2e.ts",
@@ -189,8 +214,8 @@
     },
     {
       "path": "cypress/support/log-recording-harness.tsx",
-      "size": 1683,
-      "sha256": "9e42622a1c81e98c6a4140ca5d1154d8cdd80cebdcd5878ef7a2bccddbde34f1"
+      "size": 1748,
+      "sha256": "201e9a5085087d9f2d25f5702d0adc0fe246f153e8c00c20d6ac23e23590d790"
     },
     {
       "path": "cypress/support/metrics-layout-harness.tsx",
@@ -198,9 +223,14 @@
       "sha256": "6d692167b04768d8e9e00ffb27b26cfbe397073777ee9f18de7c52ced2320542"
     },
     {
+      "path": "cypress/support/shipping-report-harness.tsx",
+      "size": 3073,
+      "sha256": "e1bab407740c51a96c3bcd9e2f37080fd4d84631f8d654866b485d35eec88d3f"
+    },
+    {
       "path": "DESIGN.md",
-      "size": 8891,
-      "sha256": "017a8169c9f52399d1f555b9766b28ba515b472bd771b836f2cd5a45c7f5e931"
+      "size": 8898,
+      "sha256": "93c2904ecb1caa17bcc2cf455c63a3e6dc7071e633fe5a3b9c14927b1a0c3978"
     },
     {
       "path": "docs/ARCHITECTURE.md",
@@ -209,8 +239,8 @@
     },
     {
       "path": "docs/BLE_SPECIFICATION.md",
-      "size": 79689,
-      "sha256": "261c016b878d2a92e0f12ce347c356ccb66d5b994c84853122a22fc89d34bae5"
+      "size": 84649,
+      "sha256": "225252a903343332722ceb6dc9ae2018077324c3c37518b3c1a8f211e7f211ae"
     },
     {
       "path": "docs/BUILD_WEB_IOS.md",
@@ -234,8 +264,8 @@
     },
     {
       "path": "index.html",
-      "size": 1616,
-      "sha256": "28f98115fb1a3db0c7d46301b23f4d322ffdc2864658f5fb01639adf8e2dc30e"
+      "size": 2280,
+      "sha256": "e20e8679ae0c75a30e9cd0f989d03f0ae1000ac921d79914bb4af073edb323fc"
     },
     {
       "path": "ionic.config.json",
@@ -249,8 +279,8 @@
     },
     {
       "path": "ios/App/App.xcodeproj/project.pbxproj",
-      "size": 20503,
-      "sha256": "7a5e18172836db11f4919f05369f19e319644fdc8fc9942a4436ffc56cb85867"
+      "size": 21036,
+      "sha256": "b2c8f4bca1b55fb44501e3bd10d3084462ce69947bef33bb71ddd3f3b8f318a7"
     },
     {
       "path": "ios/App/App.xcodeproj/project.xcworkspace/contents.xcworkspacedata",
@@ -269,8 +299,8 @@
     },
     {
       "path": "ios/App/App/App.entitlements",
-      "size": 379,
-      "sha256": "16819b063a5a070fa9b473a42fd28205a98fd3c0313fea719497577e66a8294c"
+      "size": 479,
+      "sha256": "483bb0783cb0204aa9832fb5163d607a054c3b56b3056a24353a6c3a50844e20"
     },
     {
       "path": "ios/App/App/AppDelegate.swift",
@@ -304,8 +334,8 @@
     },
     {
       "path": "ios/App/App/Info.plist",
-      "size": 3938,
-      "sha256": "2b3f9f4cfce11562b071fd604bb9fec01c8b58e060b7ad976d815544fdc93acb"
+      "size": 4111,
+      "sha256": "c4a3b0339fa2cd66ed0d3e0ee39511f555707ef480c85c65d3c2c4721a1879da"
     },
     {
       "path": "ios/App/App/PrivacyInfo.xcprivacy",
@@ -319,13 +349,18 @@
     },
     {
       "path": "ios/App/App/ULSAEvoBridgeViewController.swift",
-      "size": 17255,
-      "sha256": "d4b451abdabe64451bd3f2e56077951470ab761680602c9c9af3d9879a333bef"
+      "size": 18296,
+      "sha256": "8984e363c53c99ef4cde1e383784d7fa97aa92a6d6459ffa2a35d7557eb016e1"
     },
     {
       "path": "ios/App/App/ULSALogArchivePlugin.swift",
       "size": 7365,
       "sha256": "61c47002fd84f0949efba6c83ad957e854e4631fd726a506fc32b9fa454153bd"
+    },
+    {
+      "path": "ios/App/App/ULSANfcPlugin.swift",
+      "size": 18012,
+      "sha256": "e5d31bddf3e9cefdf0d8be927b74842da6c9dc5a86da2161ae34fda85bfb3a64"
     },
     {
       "path": "ios/App/App/ULSASlideImageSharePlugin.swift",
@@ -344,13 +379,13 @@
     },
     {
       "path": "ios/App/App/ULSAWindPiPPlugin.swift",
-      "size": 24197,
-      "sha256": "ff3b5af7183b0f57d2f86e21ca2ffe4bd5a82b017cc006406aceae05026d00ee"
+      "size": 24840,
+      "sha256": "6a24cc52e391bd9f76020191a50ee67cf28b578cc0f06837132037b023732b43"
     },
     {
       "path": "ios/App/App/ULSAWindPiPRenderer.swift",
-      "size": 21996,
-      "sha256": "4e5c6c54ceae8c06ca2fa2c7d7ce1dae1f8a1018936cee5584d6b068546fd0f1"
+      "size": 23206,
+      "sha256": "0036597e5534bf0bbc2498b44b22c01c2784067a98b65aac237c8577452a0955"
     },
     {
       "path": "ios/App/App/ULSAWindRoseMotionModel.swift",
@@ -395,12 +430,12 @@
     {
       "path": "package-lock.json",
       "size": 511643,
-      "sha256": "7aa803ea1c0974d148477e01c87c2c4b4cc0793732cfcc532c5caa77eb35e9a6"
+      "sha256": "e28f778b559da621a2515744d7a7f6f3440967b6518716fef60775299c3f174b"
     },
     {
       "path": "package.json",
-      "size": 4411,
-      "sha256": "4d9819b4630de09eafb401cb82c8b1cbf4831beec7d3fd7e39ed404a7f0e1fd3"
+      "size": 4450,
+      "sha256": "907ab2fdf989495de0cff61f61fe1ec8d54772327e1ba2b01fefe065ab70ecd4"
     },
     {
       "path": "public/apple-touch-icon.png",
@@ -469,18 +504,18 @@
     },
     {
       "path": "README.md",
-      "size": 8084,
-      "sha256": "044bdac70ff582b528a61b0fac76095dde289d8e9ed8a113856f1f8e6973b4fa"
+      "size": 8017,
+      "sha256": "8e2d4f42cd7ffa335a9c63c86a9648ea767312da6656b83fd55746e963aa99c5"
     },
     {
       "path": "sbom/development.cdx.json",
       "size": 464247,
-      "sha256": "7c2f970c929296c12e5d5ff480a74f1a70192cc45113984d27c6ae76c0966300"
+      "sha256": "484dd64870076761270f6fa1dd80d7074f425f0322939a1a33469a33a84c439b"
     },
     {
       "path": "sbom/runtime.cdx.json",
       "size": 27412,
-      "sha256": "6de7d836f499df05cd7d1f3232692b3e07c98fdc1ed379728de8249d813d3317"
+      "sha256": "277a9a011e03e118aec84530d63c07100fce3eb13043bb0d9a337e0ddb2f67e8"
     },
     {
       "path": "scripts/build-cloudflare-pages.mjs",
@@ -489,8 +524,8 @@
     },
     {
       "path": "scripts/build-pwa-service-worker.mjs",
-      "size": 4206,
-      "sha256": "bd243988edf42514a819e19ac5e4cc0b113b7591122ec2ccfc9e75e8eca6d592"
+      "size": 8812,
+      "sha256": "3d4f39c50ce5eeeeb746dad661a69f55ae9322742dabf0381efa7bb8740e5b88"
     },
     {
       "path": "scripts/cloudflare-deploy-digest.mjs",
@@ -511,6 +546,11 @@
       "path": "scripts/dev-https.mjs",
       "size": 2392,
       "sha256": "36ec65b26377b22d8aa0f960dd9869cc3350c615f4f69c022fb8c75cad8de3c2"
+    },
+    {
+      "path": "scripts/prepare-ble-reason.mjs",
+      "size": 1842,
+      "sha256": "ff687731b91b07435009ebf17aa6fa00e0ea89f74c218e7b855a1f3e95f76c17"
     },
     {
       "path": "scripts/public-source/common.mjs",
@@ -534,8 +574,8 @@
     },
     {
       "path": "scripts/pwa-offline.node-test.mjs",
-      "size": 3439,
-      "sha256": "dd55536f90ac59be7516be9ed2bab1b3238a608da408b9571ec747963c4be108"
+      "size": 14215,
+      "sha256": "0854c1f708beaf9e954277fcfe25f69f37cdf36129830ca6ebf4049f535f1361"
     },
     {
       "path": "scripts/release-identity.mjs",
@@ -546,6 +586,11 @@
       "path": "scripts/release-identity.node-test.mjs",
       "size": 2161,
       "sha256": "ae1325cefb09734aad6a82b17b3b88e08b9a3127b95ba6e4504555371e019b64"
+    },
+    {
+      "path": "scripts/shipping-report-wire.node-test.mjs",
+      "size": 3874,
+      "sha256": "97bf40023b3bed600f65048557cbed47783a333da4c28b2e1e73942f4235e5b8"
     },
     {
       "path": "scripts/verify-ble-docs.mjs",
@@ -584,18 +629,33 @@
     },
     {
       "path": "src/App.test.tsx",
-      "size": 1729,
-      "sha256": "d7ec755afac46c4f77c432ff6cede5753b6cf2f065688816253db072e532ab8b"
+      "size": 4043,
+      "sha256": "6ef58ecb9420b12718008efceef241b45e6bca3519f3a05a4ffaf4904f635c96"
     },
     {
       "path": "src/App.tsx",
-      "size": 2046,
-      "sha256": "f6a6505f5d3824dc6f4b092cbdb74e563d1f5953238b0cf8db75514937f730aa"
+      "size": 2582,
+      "sha256": "d35f52ebd786db4feaeb78eb2d53c3cf52420a3a1ebad7778a70ad80ac0afdf9"
+    },
+    {
+      "path": "src/components/AppUpdateNotice.css",
+      "size": 897,
+      "sha256": "0f0a49f205697787fb41481118f89d25a1fe93e01896300114c18570153e7297"
+    },
+    {
+      "path": "src/components/AppUpdateNotice.test.tsx",
+      "size": 5712,
+      "sha256": "7072828a9a9903d2f4a870bdf909ba2641d6c66b6d91c578e7e941c733a3d4c3"
+    },
+    {
+      "path": "src/components/AppUpdateNotice.tsx",
+      "size": 2791,
+      "sha256": "66b9fc86efdff975c25b850e72b30d8e58a4c8ca16b9ed456e6978530ddd9aec"
     },
     {
       "path": "src/components/ble-modal/AvailableDevicesCard.tsx",
-      "size": 6506,
-      "sha256": "1f512137e0d1ccc1d96b797580b615daebfb280ac5ca0bd424c91f3436f4b7de"
+      "size": 7073,
+      "sha256": "e4b656986bc3947ed059e7b26a1bcaeaa6c072dbed74c764694d30630b188fb8"
     },
     {
       "path": "src/components/ble-modal/BLEModalTheme.test.ts",
@@ -604,8 +664,8 @@
     },
     {
       "path": "src/components/ble-modal/ConnectedDeviceCard.tsx",
-      "size": 1153,
-      "sha256": "38de069f4c11426c7b062465bed4804252547cea0330f7da6c9c81060d888d1f"
+      "size": 1428,
+      "sha256": "996dd08f0c680d02e3c93679f1b0f8db463202af858b84eb4e497c75355a8e13"
     },
     {
       "path": "src/components/ble-modal/memo.ts",
@@ -614,23 +674,23 @@
     },
     {
       "path": "src/components/ble-modal/styles/modal-core.css",
-      "size": 7423,
-      "sha256": "22927e03f5ce0ab8b870e289bb41d18bfc828d7b8a3d6d08641c2f99b058895a"
+      "size": 7430,
+      "sha256": "01a3709d19288a1e588118ba4e3b57be1ecdee9c8385b33c353178fbed0be0dd"
     },
     {
       "path": "src/components/ble-modal/styles/modal-theme-responsive.css",
-      "size": 10443,
-      "sha256": "3f90e09fd93453aa27690329d3e1825a443d6660c8f706150ccae12a91d1d088"
+      "size": 10459,
+      "sha256": "4a748ae2ceb620681cdb233b0b97fd5c1b051f4072b424cc27df5a64cba79768"
     },
     {
       "path": "src/components/ble-modal/styles/modal-visual-refresh.css",
-      "size": 7322,
-      "sha256": "35cf40792ebf97a181162171695c89c2ae896fea612b51bc3da97d4b5d0ef371"
+      "size": 7208,
+      "sha256": "9130919cc72ea0fae362fa8e1ef33db8c51d70b01c83bab1f7ca5e6e2c2a212c"
     },
     {
       "path": "src/components/ble-modal/types.ts",
-      "size": 860,
-      "sha256": "cf45b36fcb855a2651dd8dc07023fc1eb663f695cd96dd2abe05f6bbbed4a10a"
+      "size": 942,
+      "sha256": "bbc58387c094118749b80760dd76b99f17d11f54676b676b6e62f7ee34c833e8"
     },
     {
       "path": "src/components/ble-settings/AppearancePanel.tsx",
@@ -639,18 +699,43 @@
     },
     {
       "path": "src/components/ble-settings/BrowserLogStoragePanel.test.tsx",
-      "size": 11106,
-      "sha256": "4825f7b8a57daa74d83e81716a17eb82fbac736238b56463f85152cf063ab673"
+      "size": 13683,
+      "sha256": "7e6e58f365bdd6408b7057496216a9b9c2a37ebe11eb9d931277a9bce4ab8978"
     },
     {
       "path": "src/components/ble-settings/BrowserLogStoragePanel.tsx",
-      "size": 23355,
-      "sha256": "55f660268bb0aa33e9710dc68a809c1e72c711354b409a7689e63c775d30ec5b"
+      "size": 25592,
+      "sha256": "2395453918af4ed9a6b1cd0296c549bc48c16c38465e65165950a516a09ce9d3"
+    },
+    {
+      "path": "src/components/ble-settings/DeviceAlias.tsx",
+      "size": 1777,
+      "sha256": "b84348747fb748b6c3ca196923bfb8ede22104184742d86a76685dd3ffa4c046"
+    },
+    {
+      "path": "src/components/ble-settings/deviceAliasStore.ts",
+      "size": 355,
+      "sha256": "d701a31e4fd6f175b579521f4b05e111c4b5cf23fa7dc108ec94b83b9d9fccae"
     },
     {
       "path": "src/components/ble-settings/DevicePanel.tsx",
-      "size": 2180,
-      "sha256": "f9ed89b6fb4f5db4d68bd4c2dd5fc99ba7d7afbd238c845f5ea17b0fe9c9dde6"
+      "size": 2208,
+      "sha256": "e20c39bb74213d138809cbaa8be0e3456ff143f1057b4104fd2a46c4e9879c67"
+    },
+    {
+      "path": "src/components/ble-settings/directionalSensitivityChartOptions.ts",
+      "size": 3155,
+      "sha256": "2098fb1a6a22b3e1b8298ca599ba5919baebe61134cf9afc6e9403ad8e3ac85a"
+    },
+    {
+      "path": "src/components/ble-settings/DirectionalSensitivityReferencePanel.test.tsx",
+      "size": 7955,
+      "sha256": "d90d429ee857e153cddc0b548655dd8480866f786f359281546dde56827df1ae"
+    },
+    {
+      "path": "src/components/ble-settings/DirectionalSensitivityReferencePanel.tsx",
+      "size": 3722,
+      "sha256": "19b28414215a9c82283c1a4ed755b084046921bd15ce9fc0c5b8dab5c8f56da9"
     },
     {
       "path": "src/components/ble-settings/DrawerResponsiveLayout.test.ts",
@@ -658,24 +743,44 @@
       "sha256": "aa8a1156ec6798d9942e6b245dffea239d6af4a93512cfe6b343c88d9a68ff08"
     },
     {
+      "path": "src/components/ble-settings/esp32TransferGuard.test.ts",
+      "size": 6257,
+      "sha256": "abe7ee06d5a8b71adac95db8595b984d9227e4203a7d299284374428d7cc2109"
+    },
+    {
+      "path": "src/components/ble-settings/esp32TransferGuard.ts",
+      "size": 6237,
+      "sha256": "7c02fdf6e5a8dc74268eda8e5292b2dbfbf05e6e65fa7eef3d8d5d528d8046e0"
+    },
+    {
+      "path": "src/components/ble-settings/Esp32TransferRecovery.tsx",
+      "size": 2741,
+      "sha256": "14399a1305009925d4a9ce4ad91790639a9f9926339aaead87585b39ef587461"
+    },
+    {
+      "path": "src/components/ble-settings/firmwareStatusContext.ts",
+      "size": 203,
+      "sha256": "26fdb2177f9501dc311dbd9e6781eefa7e38d9f631fff303308ee59b82f16d8d"
+    },
+    {
       "path": "src/components/ble-settings/FirmwareUpdateEntry.test.tsx",
-      "size": 3666,
-      "sha256": "879da380d9f0b74b7719084fa74dd85a3a9d4fdd83e312f34f9fe5e47ab71d01"
+      "size": 4703,
+      "sha256": "860ded14c4a8ddfde8c5a02702e431d67aceff136b71820a9fb6901e10321ae6"
     },
     {
       "path": "src/components/ble-settings/FirmwareUpdateEntry.tsx",
-      "size": 4299,
-      "sha256": "76c1b7542d2f7da41372ed8468c267120946693c376fb2fe6ee4dcd4d35bbaf2"
+      "size": 5840,
+      "sha256": "97ad0a1d5312c3f57a085fd8dad3245c6dbb5467128c5172172d1b126a30ec18"
     },
     {
       "path": "src/components/ble-settings/firmwareUpdateError.ts",
-      "size": 2941,
-      "sha256": "d3ab27d6f59a0c2428b8fba6ca68407e4d2d2e9a09828d2eda5855cfdfac354c"
+      "size": 4006,
+      "sha256": "c854072cd0218c9bddc060e07ec0cf6f1e2d08135b159ec7ec6537e4fbced549"
     },
     {
       "path": "src/components/ble-settings/FirmwareUpdateFlow.test.tsx",
-      "size": 49235,
-      "sha256": "9011c3925e117c4e874b945e580e7c5fb394d3c3ef0e8372826c94bfe0811e07"
+      "size": 72660,
+      "sha256": "e10dc18997e9e9b4f59850dd43157f02653ce17014c2224572a08203544cc60d"
     },
     {
       "path": "src/components/ble-settings/FirmwareUpdateProduct.tsx",
@@ -689,8 +794,8 @@
     },
     {
       "path": "src/components/ble-settings/FirmwareUpdateWizard.tsx",
-      "size": 12575,
-      "sha256": "6a782e5c52cbdd70eda978d8a3758142903e64030e692b06d7e7909cf26205d2"
+      "size": 12728,
+      "sha256": "0b257a0253830307abb8b1e107dfa4de4e3cea50bf3fdf94b68e550cf1a317e1"
     },
     {
       "path": "src/components/ble-settings/formatters.test.ts",
@@ -699,13 +804,13 @@
     },
     {
       "path": "src/components/ble-settings/formatters.ts",
-      "size": 15428,
-      "sha256": "1c91a0b83d8157abf01b5ecdd2e8833ce7b4a721f7ad90636831b9a5e190abc2"
+      "size": 15548,
+      "sha256": "8eeda10b6b2e45c9639f06aae1348bf68580cd19677bf52faae35882702561cd"
     },
     {
       "path": "src/components/ble-settings/I2cPanel.tsx",
-      "size": 8386,
-      "sha256": "8fd087ee8794c3dd453aadf68c8be4a2c362195f5f571f99565c0be659e1cfd5"
+      "size": 8899,
+      "sha256": "2102084b5d39702f300ffeeccee0c8088d6143ebc44c8c31ed5865dc5b879747"
     },
     {
       "path": "src/components/ble-settings/InfoPanel.test.tsx",
@@ -714,33 +819,38 @@
     },
     {
       "path": "src/components/ble-settings/InfoPanel.tsx",
-      "size": 4801,
-      "sha256": "cf438a9c87d76b79b7ea3e6ecf546fa926d29d265413f55090ad6d9e095028fd"
+      "size": 5248,
+      "sha256": "743713bcf085c100296f990cf283e37efdb2f0ef612292bebb7c1917fea7cd92"
     },
     {
       "path": "src/components/ble-settings/initialDemoSessionClaim.ts",
-      "size": 1947,
-      "sha256": "0cefa67de8c3685daa08986e77e4736f79bf13378be8998f785751ee61f338f6"
+      "size": 4472,
+      "sha256": "0c801259e90c950d4bf35bbe96ccb9a44b22a538f25d1448cd847a31ffa4e96b"
     },
     {
       "path": "src/components/ble-settings/InitialFirmwareSetupVisualContract.test.ts",
-      "size": 4990,
-      "sha256": "d10688b81079ca695b66c8f4528829ade57d605d4095f46b96d01378b9b99fb3"
+      "size": 5500,
+      "sha256": "462490f4cbba842935204670a25404d0bc49303503cb4299c9af6021b8bb5c12"
     },
     {
       "path": "src/components/ble-settings/InitialFirmwareSetupWizardView.test.tsx",
-      "size": 18837,
-      "sha256": "25961e2bc7683eb9b54fe15de791d5304f73f7abbf8fc7c8741aac738ac41b55"
+      "size": 19072,
+      "sha256": "2d719a5d47737df0c7e15cc009a2becc4aaa2df69df286bd2bd8d24d3a9d42e0"
     },
     {
       "path": "src/components/ble-settings/InitialFirmwareSetupWizardView.tsx",
-      "size": 19355,
-      "sha256": "4553d75faf5c2c077e388ed67e5f299dbd7438d652a2648395bd7983bf7afde1"
+      "size": 24635,
+      "sha256": "f5b0711da70b02b39fb717b25885885fbc78193ea6b67879bbfea1912a977968"
+    },
+    {
+      "path": "src/components/ble-settings/InitialSetupRoutes.test.tsx",
+      "size": 7672,
+      "sha256": "e03222df19cf2c5e7b0be6614d412a4aa3807501985e4c3f2108508da6e89623"
     },
     {
       "path": "src/components/ble-settings/LedBrightnessLevelSelector.tsx",
-      "size": 1876,
-      "sha256": "b2c7c83342aff33e11c146913a5e2b256bae16a764339b619bbd7834fe83a601"
+      "size": 1921,
+      "sha256": "cd51a5e6b5286ca4241a13bbc186c8db7493a406250dc09cac6dc4139a310741"
     },
     {
       "path": "src/components/ble-settings/LedWindReactiveThemeSelector.tsx",
@@ -748,39 +858,54 @@
       "sha256": "9e8dfad4da6b1eb9db68690ee7fa5302762170c9c4e5f40228303c04b4c5c9ea"
     },
     {
+      "path": "src/components/ble-settings/LogReview.tsx",
+      "size": 17683,
+      "sha256": "f7a642c7cc2fe148c93b046bbe9b8c14af1ea20dc49403327932ce47cbfff030"
+    },
+    {
       "path": "src/components/ble-settings/memo.ts",
       "size": 490,
       "sha256": "944c9ee409653f1a07cc852277698aa52464ec53552035b76bce8d366407272e"
     },
     {
+      "path": "src/components/ble-settings/NfcPanel.test.tsx",
+      "size": 9324,
+      "sha256": "7b181a956a204a937486da17c916632d0ae177d4a5dcee5a566408b84df16c59"
+    },
+    {
+      "path": "src/components/ble-settings/NfcPanel.tsx",
+      "size": 9362,
+      "sha256": "edb79e8742a761f654d1d7203554c40fa420efcca7dba7b06dacefcbd681b390"
+    },
+    {
       "path": "src/components/ble-settings/otaAuthorizationFlow.ts",
-      "size": 2265,
-      "sha256": "9a324d42875b23cea3143da2db5068c637732357c309adfc44609ea475d9967c"
+      "size": 2695,
+      "sha256": "e54b9c709bcde312db660ebce02f753e65e39788533c799b2168c823a5365a7b"
     },
     {
       "path": "src/components/ble-settings/OtaPanel.accessibility.test.tsx",
-      "size": 7034,
-      "sha256": "07122aea1c9371bbe50fd59e9d65974d3b2192950787ff4136a6aa8b4533c560"
+      "size": 8216,
+      "sha256": "05ac1c4c103937e563737da2be85b1c469b07a4fdf17caba4d27ff4f9d1a0f19"
     },
     {
       "path": "src/components/ble-settings/OtaPanel.tsx",
-      "size": 27570,
-      "sha256": "cd1eb411be2db6429dc93c8a1d394e2d0aa215e761247022bd9b7e4219c7a85a"
+      "size": 28203,
+      "sha256": "a1707fbb7b4c8e34bdfe434d316390aab38bcce6880a86d44284d4a1b31fb6a7"
     },
     {
       "path": "src/components/ble-settings/otaPanelHelpers.test.ts",
-      "size": 5272,
-      "sha256": "5d3227fe56b8581a81430491d021c609fa48e84ee59c0a8791798793f90e6b35"
+      "size": 8936,
+      "sha256": "aa1f2a3e3bc2cb95207711e51acec8cdb9468867269bad0bd1db4e8ee0ee4b5f"
     },
     {
       "path": "src/components/ble-settings/otaPanelHelpers.ts",
-      "size": 7945,
-      "sha256": "b853b876d4ae5c7143e4965468f0cc0879e3c4d150197a7bb1ecd08828b5df23"
+      "size": 11435,
+      "sha256": "7ea7363df8777c7a0962fad8a134e96e9d016e15ce288f02a9cabed696b2e0d7"
     },
     {
       "path": "src/components/ble-settings/OtaPanelView.tsx",
-      "size": 7233,
-      "sha256": "6744dc5f83b4d3f5c65e71c3142a2bec1c78dd37855d49f4da0b7b6c16cb8fc7"
+      "size": 8430,
+      "sha256": "9d34d985c1ce6781fe8bd28b998cffed145b12b2ea444ab0db1967770fd2c22a"
     },
     {
       "path": "src/components/ble-settings/OtaSessionDetails.test.tsx",
@@ -789,28 +914,63 @@
     },
     {
       "path": "src/components/ble-settings/OtaSessionDetails.tsx",
-      "size": 2944,
-      "sha256": "d3633cbea0a187398386ca2a67b10cf634c539047d2d1104c31f7169176a8e3b"
+      "size": 3013,
+      "sha256": "7def2ed7e213e8dae5b73093a63d1a86b6626fdccfd3ce9373ec7bee416411d8"
     },
     {
       "path": "src/components/ble-settings/OverviewPanel.test.tsx",
-      "size": 2706,
-      "sha256": "01b9d60c306dd9df030ed7288fc7878eb0ba0ae11b6b7b613de14f955829cb91"
+      "size": 2926,
+      "sha256": "f6927b5bf645f50405bbba5c1e8ddf5f010ec5fd50c493882439e021333282db"
     },
     {
       "path": "src/components/ble-settings/OverviewPanel.tsx",
-      "size": 2887,
-      "sha256": "203adf4d5fa8fd5d52365848d4ec29522a68f97f2aa75eac6a1121ff3a531751"
+      "size": 3177,
+      "sha256": "f7f7cf827fac0d2879668f473992e67b39dd94cd56f5eb51fba0d4ca7319efe1"
     },
     {
       "path": "src/components/ble-settings/primitives.tsx",
-      "size": 1709,
-      "sha256": "7ebf90dbe0243b9627525c105ece82b4cdd61b26c1be9fe56dd02fcb9393059c"
+      "size": 1802,
+      "sha256": "8de6bbe7d3c94ba0eabf79152d125560ba75bbb2e8c35ece0e84af1f4b53bdc5"
+    },
+    {
+      "path": "src/components/ble-settings/RecordingChecklist.tsx",
+      "size": 2376,
+      "sha256": "84424aa1d1252872dd087eef76eb34526d85ae5b10bc153a06b370c877534f41"
+    },
+    {
+      "path": "src/components/ble-settings/RecordingTarget.tsx",
+      "size": 1045,
+      "sha256": "9a58d3ca59eba57f10c0efbd59b3ca00da895399a21c648d457f4dca05d5d2e9"
+    },
+    {
+      "path": "src/components/ble-settings/ReportCopy.tsx",
+      "size": 2611,
+      "sha256": "2696c04e7541be039882a2e7032c1591c124ccd48843d496cf3e17a8499ccdf2"
+    },
+    {
+      "path": "src/components/ble-settings/reportIdentity.ts",
+      "size": 2163,
+      "sha256": "f7bd98cb89e8488f1a04cb0f1eea408e22308b5b1d2d46bc7f270df15bc2766e"
     },
     {
       "path": "src/components/ble-settings/SettingsDrawerTypography.test.ts",
       "size": 1625,
       "sha256": "328567550a4403a8bd81397b5aad8e736b1732a7d6b92ac85c3d99c9a3acb11d"
+    },
+    {
+      "path": "src/components/ble-settings/ShippingReportChart.tsx",
+      "size": 5193,
+      "sha256": "3ae81437284275b33a508e7db3236c137d5c50b724104056849bf9ddc196992a"
+    },
+    {
+      "path": "src/components/ble-settings/ShippingReportPanel.test.tsx",
+      "size": 16608,
+      "sha256": "e4b1491ed988dc2485e93b5e157287bb835f260877c818c278ede935459749c9"
+    },
+    {
+      "path": "src/components/ble-settings/ShippingReportPanel.tsx",
+      "size": 12235,
+      "sha256": "854e7a5ede90770580306f7348cead4c662fb91f266116e8ed6479a878376b00"
     },
     {
       "path": "src/components/ble-settings/stm32CompletionGuard.test.ts",
@@ -824,8 +984,8 @@
     },
     {
       "path": "src/components/ble-settings/Stm32FirmwareUpdatePanel.test.tsx",
-      "size": 47266,
-      "sha256": "4df9b7d556c3099de489459305d601f8545db37bedd3dc655da6e34b38142932"
+      "size": 47295,
+      "sha256": "ab67d160b1b1264c182872b9701669c577ac9afffe4427301351ffe9956814ca"
     },
     {
       "path": "src/components/ble-settings/Stm32FirmwareUpdatePanel.tsx",
@@ -839,8 +999,8 @@
     },
     {
       "path": "src/components/ble-settings/Stm32FirmwareUpdatePanelView.tsx",
-      "size": 10188,
-      "sha256": "29ff433b0fafc18a3c7322f838a3e37dec9a5be322fc08889a8ce2d2be626fd2"
+      "size": 10162,
+      "sha256": "30b530cfbba68c49cfc6a9cc30b77d46f5c2c08b43c20a04b621e661dbf9e670"
     },
     {
       "path": "src/components/ble-settings/stm32SyncProbeProof.test.ts",
@@ -874,13 +1034,13 @@
     },
     {
       "path": "src/components/ble-settings/stm32UpdatePanelHelpers.test.ts",
-      "size": 12901,
-      "sha256": "bac45e05fcff6afc4be8bfdccfc4e01ee190e03a253bc0068524a5185562fdef"
+      "size": 12939,
+      "sha256": "2572a1fcd692c63963045a1a930cc333c32dbdf6a792c95ebdcc17c81594f00f"
     },
     {
       "path": "src/components/ble-settings/stm32UpdatePanelHelpers.ts",
-      "size": 12822,
-      "sha256": "1442447099224c082a9178b0924284b4efde213b2d8cf489a7163c64a746caca"
+      "size": 12847,
+      "sha256": "e2a85f460bae1f9e7cef047aec041fcb1b46f236bba197d44113cb860cf882a0"
     },
     {
       "path": "src/components/ble-settings/Stm32UpdateStatusDetails.tsx",
@@ -889,13 +1049,13 @@
     },
     {
       "path": "src/components/ble-settings/StoragePanel.tsx",
-      "size": 24059,
-      "sha256": "bfe4f2a87fc6b5ad694bf1b32809a4f735912e7435d7bd2f8c888b81551f96b9"
+      "size": 24985,
+      "sha256": "14b36d5a99f977fcb94c8741566c1b32e056ecc0d870c95de685cddee58d63f8"
     },
     {
       "path": "src/components/ble-settings/styles/drawer-content-containment.css",
-      "size": 5590,
-      "sha256": "d403c9f137d94496b6039bd900dbeb4f3c7a782e2fad894805c2d696cedfc755"
+      "size": 5801,
+      "sha256": "36991ab1a0fff2754917e26709554bd3b6c5fb67baa5221ba323d37921159faa"
     },
     {
       "path": "src/components/ble-settings/styles/drawer-information.css",
@@ -904,13 +1064,13 @@
     },
     {
       "path": "src/components/ble-settings/styles/drawer-layout.css",
-      "size": 13388,
-      "sha256": "5a03c4e439b1858ab698bfa0c7839209ea9f0be02a6e0710f22e9b4f83a12bea"
+      "size": 14770,
+      "sha256": "7b44c7fc0cf0313f1e510bc19f14db99700de4022f74757d214dcf54740dc743"
     },
     {
       "path": "src/components/ble-settings/styles/drawer-log-settings.css",
-      "size": 7776,
-      "sha256": "e109afed4f1d01a4a23577954b0e0f03bd063103e8e5579cbd431db0f920c44e"
+      "size": 13917,
+      "sha256": "2320f23c6d503457e25b902b34902af55c772ff4a88e0e0650e8810976d73e1b"
     },
     {
       "path": "src/components/ble-settings/styles/drawer-status-summary.css",
@@ -919,23 +1079,28 @@
     },
     {
       "path": "src/components/ble-settings/styles/drawer-theme-responsive.css",
-      "size": 7470,
-      "sha256": "9762dd9ef1ca23adae912b0b99ac8594da8e8d0da2897b003c9c2b47c17ecaef"
+      "size": 7424,
+      "sha256": "829bb14c740ea536e955c77c0eb2cb9fe294d5c95c183d7a8401ec7913f0a7ba"
     },
     {
       "path": "src/components/ble-settings/styles/drawer-visual-refresh.css",
-      "size": 14989,
-      "sha256": "d1c42bdabe7a524163c7f9ffde3871da7beaca04317964dfc7555e32896fd8da"
+      "size": 15748,
+      "sha256": "aebd8512a81cadfef22ec94594a597780e1a11703eaa710c7956df67a799b407"
     },
     {
       "path": "src/components/ble-settings/styles/firmware-update-wizard.css",
-      "size": 11197,
-      "sha256": "07665c753a259de00c735fa0c1defe8ff55d45e63d8491cf5aca33d3f3c5f29b"
+      "size": 11023,
+      "sha256": "396944f1ebd47e55b50ad4adb09c1b94ca1c07771867634e83a3b50fc0b445bb"
     },
     {
       "path": "src/components/ble-settings/styles/initial-firmware-setup-wizard.css",
-      "size": 12945,
-      "sha256": "59c851ad1c2cc5ef2213a94a76ac38cc66522aa32dc00517d6aa0fc8771c67f4"
+      "size": 13097,
+      "sha256": "8360d5b4875048da8951144fbb22501d986e133202affdf1a32817f73ed8718b"
+    },
+    {
+      "path": "src/components/ble-settings/styles/initial-setup-routes.css",
+      "size": 3711,
+      "sha256": "5ba3378e8f24d02e49533acf17c95c296ec68d31d322c5a2d299df9d36d140c3"
     },
     {
       "path": "src/components/ble-settings/styles/led-brightness-level-selector.css",
@@ -948,9 +1113,19 @@
       "sha256": "ab3617bc122c898c0c096e40380dd5c97f6a255487db14e50cffefd0c16e5d66"
     },
     {
+      "path": "src/components/ble-settings/styles/nfc-panel.css",
+      "size": 811,
+      "sha256": "f8460388cc5b6c5f51f5878789dac468ee6f13992431c5c7df4b8fb392532e2c"
+    },
+    {
       "path": "src/components/ble-settings/styles/rtc-timezone-panel.css",
       "size": 3075,
       "sha256": "4d7f5132f3bdc5136e0fbd075d76b16dfb745d1b7e9706ac24d33275a4469d6d"
+    },
+    {
+      "path": "src/components/ble-settings/styles/shipping-report.css",
+      "size": 1995,
+      "sha256": "1517942f577abdafa1ee7c9d727f56fc9e1ef6fc531308b4fc03afe6f18aa25d"
     },
     {
       "path": "src/components/ble-settings/ThemeSelectors.test.tsx",
@@ -959,18 +1134,18 @@
     },
     {
       "path": "src/components/ble-settings/TimePanel.test.tsx",
-      "size": 5720,
-      "sha256": "5510bb1af18ba45bb1e7624b25e1fe40d691d17019631322e7ca289f41c0b734"
+      "size": 9161,
+      "sha256": "de2c57984dd477fcda5b86152eefc1ce548b5d56b37e647cc35d244683ea08ec"
     },
     {
       "path": "src/components/ble-settings/TimePanel.tsx",
-      "size": 9686,
-      "sha256": "6ac827fe82cc46201e3dfc514ed5a204a52e3e7d952a960aa48ce27cd3a74b54"
+      "size": 10550,
+      "sha256": "97ed3f330df854cc8964bd505fe89f514306ebc7d2783b493e619496c3c50b7a"
     },
     {
       "path": "src/components/ble-settings/types.ts",
-      "size": 6447,
-      "sha256": "571c9b81d4c3f990674d8d782b237eda2a1b805d1b74a470cfbe43fca370a25c"
+      "size": 7025,
+      "sha256": "19608a5ade8c455630e4f94cc7d46fe3617cafaa1fba07b2822e103ba8a2f469"
     },
     {
       "path": "src/components/ble-settings/useDrawerDialogA11y.test.tsx",
@@ -983,39 +1158,59 @@
       "sha256": "10f8ca66602468c5c506886af553b8c97b5214bc1b5c17a52ba06c36ff39474c"
     },
     {
+      "path": "src/components/ble-settings/useEsp32ReleaseCatalog.ts",
+      "size": 1955,
+      "sha256": "dfc76fa70beefdf07917bb827fbdbe707d9102912d734bc384303dfa7443f332"
+    },
+    {
+      "path": "src/components/ble-settings/useEsp32TransferRecovery.ts",
+      "size": 4283,
+      "sha256": "29cdaeb7fa0843683ee3d76afe785f4f06d4b411d1caaa94ededa8d53d37d85d"
+    },
+    {
       "path": "src/components/ble-settings/useOtaPreparation.ts",
       "size": 2104,
       "sha256": "69d2610933dac4f96aaea93b42ca62c9f744e9e48c1277ec121147ed821e12c8"
     },
     {
       "path": "src/components/ble-settings/UserDevicePanel.tsx",
-      "size": 3476,
-      "sha256": "bad3931bb5f0fee347f7f6fa3531d5e0bb2fb45285f522a4e0816275b35759b0"
+      "size": 3878,
+      "sha256": "2418c0694548cf0e3f60a91305d6bfa0445e9d1db80c6ca9e971989d67e625a4"
     },
     {
       "path": "src/components/ble-settings/userFirmwareLabel.test.ts",
-      "size": 605,
-      "sha256": "83067211603e652ff797dbe2372a3af97b0f1507ec4414142d51ac89cf90b409"
+      "size": 614,
+      "sha256": "49ba1389963520c14309d05d01a14f489bcb5b02a686b86f38714567145fb323"
     },
     {
       "path": "src/components/ble-settings/userFirmwareLabel.ts",
-      "size": 399,
-      "sha256": "1ea3ed89201a99cac4d38e2764603b44e7236759a46f49e5b8a0d756398f0622"
+      "size": 408,
+      "sha256": "506b9c2bfa918a24eeb21092afb6ca90a15e034622196a89e0197294e452d2c0"
     },
     {
       "path": "src/components/ble-settings/UserSettings.test.tsx",
-      "size": 9032,
-      "sha256": "098471df587fc97c2424660605df029fe40c305c6d266e9cde3f943514ae23bb"
+      "size": 13978,
+      "sha256": "c67c28b5691478727602bb46d5e5f6eac8273e433c5748e750aa3497093f4aeb"
     },
     {
       "path": "src/components/ble-settings/useStm32ReleaseCatalog.ts",
-      "size": 4764,
-      "sha256": "dcb021fb09b311925b773759fe49375b205a462e525746e039799d7e60ca20c7"
+      "size": 4922,
+      "sha256": "39818df5b71f4a3fc17db61aff2c051fe76c3988f73ca5b2a1fcd4436059e104"
     },
     {
       "path": "src/components/ble-settings/useStm32SafeWriteFlow.ts",
-      "size": 19889,
-      "sha256": "5defe6486c8a8ca0940f81dc63918fadddf2dad3824c273cc64e2ee02c045aa6"
+      "size": 20595,
+      "sha256": "ad9a44f66952da017ce57fa2bf5f1b09d92a459b67d3d6c0545c354e63625a0b"
+    },
+    {
+      "path": "src/components/ble-settings/useWebEsp32Check.test.ts",
+      "size": 8297,
+      "sha256": "9c4d7c87f67a8ca427380e740ae0f7e5856f24bc0737725bc1cd8513f8cfc833"
+    },
+    {
+      "path": "src/components/ble-settings/useWebEsp32Check.ts",
+      "size": 7761,
+      "sha256": "1ef9027c142186be55f6e6e633287f5d95a530403e7902aaae0b7f1f0e0cdfdb"
     },
     {
       "path": "src/components/BLEModal.css",
@@ -1024,13 +1219,13 @@
     },
     {
       "path": "src/components/BLEModal.test.tsx",
-      "size": 15367,
-      "sha256": "c31c636f4690872d57c4ea2689f5668e6efeeeafe52b7bdab9d6a004b2dddfa8"
+      "size": 18689,
+      "sha256": "a4769eff1e5a7ed0b56fc6d0652963102377cc06a7050ad6d8d9650fb1d069dc"
     },
     {
       "path": "src/components/BLEModal.tsx",
-      "size": 8092,
-      "sha256": "2d228eeff21adb8e3fd5badc0b2a08e66e38ec6c2e19c64be628a8267eea4f26"
+      "size": 9515,
+      "sha256": "6a4d741d56dfdb65cd3d61b39e2ad0510853930a2a819eba3aec62cb26669e59"
     },
     {
       "path": "src/components/BLESettingsDrawer.css",
@@ -1039,28 +1234,28 @@
     },
     {
       "path": "src/components/BLESettingsDrawer.test.tsx",
-      "size": 63373,
-      "sha256": "4420379601fadb898f1880b31872e384f2da01a2a561439c51ee985543918113"
+      "size": 67571,
+      "sha256": "03b9ba0f22abda92a031f8ad718497de6ee46d1b0cb10ff20398a48b2506d65b"
     },
     {
       "path": "src/components/BLESettingsDrawer.tsx",
-      "size": 19332,
-      "sha256": "e7c5266d1fc454fa026503544dccb4fb263b7b72bc217c085da2b4d7f886fd16"
+      "size": 22939,
+      "sha256": "e6e21c5e6c7c0de074a264fc4cf0bb80fde4ba552c90d18c8dd323beeefd9976"
     },
     {
       "path": "src/components/BLESettingsDrawerBridge.tsx",
-      "size": 6198,
-      "sha256": "33e450a0e995b3ea857bb727cbce255d9db84f287443a66f45bfa85428a3789b"
+      "size": 7058,
+      "sha256": "38831a0a01cdd3fedd3bce7ed42d0298946928c55ca6ce409934f702427791bb"
     },
     {
       "path": "src/components/BLESignalStrength.css",
-      "size": 978,
-      "sha256": "1a3b4974bd566362312e00cf1ded28fc76099ee596b10a0875f2e9b65bc119d1"
+      "size": 1073,
+      "sha256": "e0811dac01b046d7f1363085e5c174bdba012a37b8df3b653e5abcfb5d2b529e"
     },
     {
       "path": "src/components/BLESignalStrength.test.tsx",
-      "size": 1380,
-      "sha256": "ed95b9367bafea8803c53ce603078c8fb398c49b11b5eb1c1fe0701766856079"
+      "size": 2248,
+      "sha256": "7d386bb4cd0eabf075727c176b54ca2df6d5788f423d7d7d6ca1e60830f82000"
     },
     {
       "path": "src/components/BLESignalStrength.tsx",
@@ -1074,18 +1269,23 @@
     },
     {
       "path": "src/components/charts/ChartLifecycle.test.tsx",
-      "size": 35087,
-      "sha256": "3b9940f2cb891584b56ec268e00f00564fc497c24050e6400d17006047ae271b"
+      "size": 39519,
+      "sha256": "528a61daab381f53c2e306d5cc3ebbc3571292697b4e2a6378ec14938de6bf05"
     },
     {
       "path": "src/components/charts/GaugeChart.accessibility.test.tsx",
-      "size": 2313,
-      "sha256": "a68a8be631ee405f68c67d6f0a2900ffb4301ca104432a9de78a08670e114080"
+      "size": 4123,
+      "sha256": "0b04b6e3e055cb468cde94353af35eb5fbcc9a3a225553d86a65471ca37e7722"
     },
     {
       "path": "src/components/charts/GaugeChart.tsx",
-      "size": 11954,
-      "sha256": "90ca522629cc3e3957e3ffe89203537eebbb9be89e9c9dd5f80d3aca360b9f34"
+      "size": 13772,
+      "sha256": "aae115dd1d277322f14d40da2c20aa231a7ab4c8fe6ec8f81ef76819cf1be0d1"
+    },
+    {
+      "path": "src/components/charts/gaugeScale.ts",
+      "size": 161,
+      "sha256": "192c404233a8a1ec938ff0738aa5184a43f2496e1135c8ea4c1224ab2bd7bbf1"
     },
     {
       "path": "src/components/charts/index.ts",
@@ -1094,23 +1294,23 @@
     },
     {
       "path": "src/components/charts/LineChart.tsx",
-      "size": 18471,
-      "sha256": "6fafc803f0b7849903b2c7efb5f48698dfe8b66662eb00281c585f43bf4d1a63"
+      "size": 19756,
+      "sha256": "02760a290638c086233222ecb2b6bf0cf076443048ca5a6afd17c8f9c931fb34"
     },
     {
       "path": "src/components/charts/lineChartAccessibility.test.ts",
-      "size": 1194,
-      "sha256": "18c97c2c6616ae51d7cddd0be72accbf3b0e276a7d889c5dcdda51093b57e591"
+      "size": 2913,
+      "sha256": "5a639a3d255cbed36d64286d73e33fa2d175c1956adf5340b21776fd0b1ba1d5"
     },
     {
       "path": "src/components/charts/lineChartAccessibility.ts",
-      "size": 2267,
-      "sha256": "c90af2d433857742471009654554c600c0a4fd87d0fb9af0cbbaf121cdd664be"
+      "size": 2936,
+      "sha256": "1132c36ec57e5b183e0362c4c313480de30fcf5edd81c9eee5e9ee587c107c7b"
     },
     {
       "path": "src/components/charts/lineChartAxis.ts",
-      "size": 3421,
-      "sha256": "a22fb24aba20931d5b7636e3608300aed21b3fdc8cf5b002852649c512866728"
+      "size": 3465,
+      "sha256": "8c403f2bf59392dc5c720049c87726dd4ab4c31a80cb16f203aa9ff0056d2599"
     },
     {
       "path": "src/components/charts/lineChartConfig.ts",
@@ -1119,13 +1319,13 @@
     },
     {
       "path": "src/components/charts/lineChartData.ts",
-      "size": 5005,
-      "sha256": "22c688c0b51925d164a58b0306b1d5233dd8cd98de2ded603e1f0d81c1ab97e0"
+      "size": 5367,
+      "sha256": "899db7e364f51923bedfc0e824dba4d7422bc9ad80952a9f17df8f0c552d01ee"
     },
     {
       "path": "src/components/charts/lineChartSeriesOptions.ts",
-      "size": 1393,
-      "sha256": "e4f454c5e8cd20f417272dc8080d965c4e687fac1e4817b9aca6706f8bebc120"
+      "size": 2177,
+      "sha256": "eab0a1bb5b5fec35b2e39aa8b99dbfa84334fd6f74ec5dba789b4438e2db1f7b"
     },
     {
       "path": "src/components/charts/temperatureSeries.ts",
@@ -1134,13 +1334,13 @@
     },
     {
       "path": "src/components/charts/windRoseCanvasRenderer.test.ts",
-      "size": 34313,
-      "sha256": "c36705dc5ca82813d485d94e9d2a2230bda6f7d060decf4ac1431a1f612ba442"
+      "size": 35180,
+      "sha256": "f13697c608e4211ae8834f0abdd77c2e562e66fe0b4863f271b388732761357b"
     },
     {
       "path": "src/components/charts/windRoseCanvasRenderer.ts",
-      "size": 19929,
-      "sha256": "c7f5eda3e4b5de72a76feb4abbd40d517ae221c003b35aa2913401b8cea63f59"
+      "size": 20962,
+      "sha256": "9666b2f5b980ef72a4308fb187d31cdebeed18943cc11d63983fbfbffa521900"
     },
     {
       "path": "src/components/charts/windRoseCompass.test.ts",
@@ -1164,13 +1364,13 @@
     },
     {
       "path": "src/components/charts/WindRoseGauge.test.tsx",
-      "size": 12004,
-      "sha256": "7f8725e0bc1f234d866319e33f7627c27bfbb06e9e0178abddcdd25e1af726e3"
+      "size": 17688,
+      "sha256": "99b8fcd7d99c6cb0777d9938686fc9d463ee43638af53ef478b5ac5a0c1ce18d"
     },
     {
       "path": "src/components/charts/WindRoseGauge.tsx",
-      "size": 15469,
-      "sha256": "46b1bcf8c7708b482bae241e845366e5286be80da209af3576f2f0e51e2e5564"
+      "size": 20150,
+      "sha256": "1f0e5ad196b8cb8b05d3613e7d3d50a54b20c8a7ae9aa705c3c84aa91e2a69ef"
     },
     {
       "path": "src/components/charts/windRoseGaugeMath.test.ts",
@@ -1189,8 +1389,8 @@
     },
     {
       "path": "src/components/charts/windRoseMotionModel.ts",
-      "size": 19440,
-      "sha256": "729a517c7fcd066b1ef3843c65849b7e5cb621c5beaddc1206b5e94f3dfcaf0e"
+      "size": 19660,
+      "sha256": "c70a833e78c4e77741d04c7ef308ae5db58dd4dab3566d4129799c4ba7f1ccd6"
     },
     {
       "path": "src/components/charts/windRoseRenderCadence.test.ts",
@@ -1224,8 +1424,8 @@
     },
     {
       "path": "src/components/charts/windSpeedSeries.ts",
-      "size": 586,
-      "sha256": "245b478235667e6fb6777b72b0d26b2c23ce9ddeb1749e85e4d21dd62f0b4509"
+      "size": 396,
+      "sha256": "ee61e993cc0df76be5529ac2659ed7fc1dc164e8c44b9c5a0bd5bf69109eee65"
     },
     {
       "path": "src/components/controls/control.css",
@@ -1248,9 +1448,29 @@
       "sha256": "3b8fdeaaffa5be46d52813928971b61a83aab3f96fd4006f42fde1e28d20651c"
     },
     {
+      "path": "src/components/controls/flipInput.css",
+      "size": 2240,
+      "sha256": "d350f23f878580eba5fb85b5572a38278264d9c3243bd5d55d04c3d868d417ff"
+    },
+    {
+      "path": "src/components/controls/FlipInput.test.tsx",
+      "size": 2144,
+      "sha256": "63235fb673418a04e03fb875481c9af99962b4ef56e71ed4a8d1c39a71f1224a"
+    },
+    {
+      "path": "src/components/controls/FlipInput.tsx",
+      "size": 5512,
+      "sha256": "0fe417a4ac2b7728c4ea4eb9c83f5340d54929f3167a3c825870d89d630e67e8"
+    },
+    {
       "path": "src/components/controls/index.ts",
       "size": 432,
       "sha256": "4301c8cb748c16d556e2b760fb6ceb31fcb4e10c774a647701a663e620fde87f"
+    },
+    {
+      "path": "src/components/controls/inputMode.ts",
+      "size": 114,
+      "sha256": "888ff8b361120b7e78dda713f632d9aa75ecc81b9f8d231cbc7b5cf139c45c75"
     },
     {
       "path": "src/components/controls/IonicControlButton.tsx",
@@ -1279,8 +1499,13 @@
     },
     {
       "path": "src/components/derived-metrics/derivedMetricPreferences.ts",
-      "size": 3181,
-      "sha256": "4f710a556bac503cf3f143884c00949a51bf043927e80f9bb30a0b955db0907b"
+      "size": 3281,
+      "sha256": "5715bf878c2d038c6f82770ec57b71f03fb0a26ea1cf68fe58f8249ac7eff142"
+    },
+    {
+      "path": "src/components/FirmwareUpdateNotice.tsx",
+      "size": 2569,
+      "sha256": "884968feb52e34bf41901387ce078b4751109ef77ca0005e3a8913689e330105"
     },
     {
       "path": "src/components/InitialFirmwareSetupEntry.test.tsx",
@@ -1289,18 +1514,18 @@
     },
     {
       "path": "src/components/InitialFirmwareSetupEntry.tsx",
-      "size": 3183,
-      "sha256": "4062e2b6c3f05dc8a452e1704cdf1adb556af90c2445b4780f50c39996574733"
+      "size": 3794,
+      "sha256": "29abfa7169506806f106c39ad771c1f24b8ba3955b9762e2485876b424a0fa06"
     },
     {
       "path": "src/components/LogRecordingCard.test.tsx",
-      "size": 7880,
-      "sha256": "e4ebb6b8a851796bb172292f7b87429c962390058c928910555d89d58df644e1"
+      "size": 9074,
+      "sha256": "a87290a7aca016ec98dbd0cc09716d0cc8737bf00419953f3cdbe1c99d4a4c70"
     },
     {
       "path": "src/components/LogRecordingCard.tsx",
-      "size": 8166,
-      "sha256": "4345f8f437ff98214660315f516c2b990379b16fd6f05f7139807c89368ae407"
+      "size": 9602,
+      "sha256": "039032df72c0c5dc08fdfa00f7972b61bde996fa3c1a7d97c460448a14164ae7"
     },
     {
       "path": "src/components/MemoryMonitor.css",
@@ -1319,28 +1544,28 @@
     },
     {
       "path": "src/components/MetricsGrid.tsx",
-      "size": 9888,
-      "sha256": "d4901a03290814178b7236b1a5f089965dab57e67eaa8a45a9951ed3798d9583"
+      "size": 10579,
+      "sha256": "b77961b6aa13df4db87506b389e2f7f386792289fb178463c7d95de75fbce011"
     },
     {
       "path": "src/components/slides/ChartSlide.test.tsx",
-      "size": 14443,
-      "sha256": "328e1b89e35e4ec99b3f8862e37c1b7fb79b2101d1bbc65365b822766f1d411e"
+      "size": 13946,
+      "sha256": "e7ee690b79550fa1a35db28b85a3a0478510dd07f051bb4a458a86eaa081c9b1"
     },
     {
       "path": "src/components/slides/ChartSlide.tsx",
-      "size": 14288,
-      "sha256": "6027e62b25cb96c36cc5dfdcbdb8c41c6eae971c61c314d37c5bc9e3bb3330a4"
+      "size": 14675,
+      "sha256": "d2f3ae9fa7c20ebcb55e0883e27ecc97626c34bca01c7fd07a56ccce650bb5f9"
     },
     {
       "path": "src/components/slides/GaugeSlide.test.tsx",
-      "size": 7857,
-      "sha256": "b375eba85cbd8faedfb9af0e924b393b9bb5afd8b375a8ef71c2dbd422117089"
+      "size": 14657,
+      "sha256": "6c35c20929c66a52f5f3af7ac3539b7bb64994ecc39134b14a24a27c48b6ad9a"
     },
     {
       "path": "src/components/slides/GaugeSlide.tsx",
-      "size": 12674,
-      "sha256": "9cd16ea1d2c56761f872d2bbc9e4324582d8686384e3421b8c861fb5e6a9b144"
+      "size": 13655,
+      "sha256": "8524b8bd5debe50b75737fb04d18574e53b0c8a14de484e398e3e44bb9c720af"
     },
     {
       "path": "src/components/slides/index.ts",
@@ -1348,34 +1573,44 @@
       "sha256": "5297f95db7e3dd33b69b57ddc016b6025e3dcd2c3889220d187da318a27abf86"
     },
     {
+      "path": "src/components/slides/SlideShareAction.tsx",
+      "size": 657,
+      "sha256": "bd3d173a481fd451e8daa48695d284a56ae213ec654c15e30b087e3138804009"
+    },
+    {
       "path": "src/components/slides/WindRoseGaugeSlide.css",
-      "size": 12875,
-      "sha256": "cf0de6c83d7be9f33359c44cad7a8c439d9f9c6e36012a6e26039c03c4762c88"
+      "size": 13115,
+      "sha256": "13dccb9b24d34ca41c1a9b668ec66cac1d156961fec590c2409d139a5e357a5f"
     },
     {
       "path": "src/components/slides/WindRoseGaugeSlide.test.tsx",
-      "size": 38570,
-      "sha256": "c1f78c128390f484ef076253e6bb327c89630df1db30bde66026a98b96e2281b"
+      "size": 44536,
+      "sha256": "264418e81c55c907428135db47f0f49f50ee92095e60c45f2f8d1061d5f9ab2a"
     },
     {
       "path": "src/components/slides/WindRoseGaugeSlide.tsx",
-      "size": 23350,
-      "sha256": "74cfc41540f8775776d93fe2f19ebbd38b9a4f586566742d5d6867c453ebcf03"
+      "size": 25172,
+      "sha256": "d904fc821d0502abd4ce6fedb065fca914ba377f712495ee91bed3521ceb18f5"
     },
     {
       "path": "src/components/StatusAndMetrics.test.tsx",
-      "size": 19008,
-      "sha256": "bee48ed59892b0a7e310f38b44e652497a77becf478c39b7fabf8384596b0e72"
+      "size": 19105,
+      "sha256": "abc941ea237a62d1d8113d00f2313bfbb93983a672d17b50a3d713312ebdebd6"
     },
     {
       "path": "src/components/StatusCard.accessibility.test.tsx",
-      "size": 6913,
-      "sha256": "e2b1d5c5a155901735021ad8ee0a607257c939cc05c3f3baaaf3e103c90445de"
+      "size": 9267,
+      "sha256": "c50ce9162503748748093c0b567254e62e6ac6b9225806c85eddebd9c01e5639"
     },
     {
       "path": "src/components/StatusCard.tsx",
-      "size": 7844,
-      "sha256": "296828dc18fc13c1e5e11278874a9a63ce2157f52102465c180dae3c4b7d810f"
+      "size": 10772,
+      "sha256": "2f2c47e6b24ea8d77887449b2150e004c493b2f6ef59d7709e55f8b8e35159b6"
+    },
+    {
+      "path": "src/components/zeroWindDirection.test.tsx",
+      "size": 2837,
+      "sha256": "73eda1b83c1d863a6353d8c84b8ad0bc7e00372193b673887c24b7323a1cf590"
     },
     {
       "path": "src/config/appInformation.test.ts",
@@ -1406,6 +1641,11 @@
       "path": "src/constants/themes.ts",
       "size": 6723,
       "sha256": "4c676e2cb5e5e8a3e5718f0fe7be5d9217760fa7890710a0812f62b99064e946"
+    },
+    {
+      "path": "src/data/directionalSensitivityReference.json",
+      "size": 53989,
+      "sha256": "18d1458129dc43b86aeb4d9b80fc2ec5bd6610983a51409ed426e8ba4c376a5e"
     },
     {
       "path": "src/hooks/ble/activatePortalDisconnect.test.tsx",
@@ -1439,23 +1679,38 @@
     },
     {
       "path": "src/hooks/ble/deviceList.ts",
-      "size": 1827,
-      "sha256": "4eda4b9e7fc8ca1f96e3f1e50230952716901005fa38580dd9ca3cada274a456"
+      "size": 1891,
+      "sha256": "d6b3af410f61a0f83b1af12c3ffcf10a5a4ba97bea9026f78cff9dbfe3cec56f"
+    },
+    {
+      "path": "src/hooks/ble/linkHealth.test.ts",
+      "size": 3143,
+      "sha256": "0899638da26c40df5aeba49b652ab1ab6aaab8f04cb392558670b88a2c8126f9"
+    },
+    {
+      "path": "src/hooks/ble/linkHealth.ts",
+      "size": 6339,
+      "sha256": "fb133e36c74c2ceb9230d43fd21cd77ff699e57c67ddcd25122b75079d137a35"
     },
     {
       "path": "src/hooks/ble/optionalConnectionInitialization.test.ts",
-      "size": 2272,
-      "sha256": "55235b7902fea3ed56553e3b5b5be45c4cfeb902abf414c2d0611d14f3330e42"
+      "size": 10036,
+      "sha256": "71fe02fa72cb75b6e7662afe1a496380ff3b560e91bd66d675e40a43ede3ca01"
     },
     {
       "path": "src/hooks/ble/optionalConnectionInitialization.ts",
-      "size": 9073,
-      "sha256": "1311cf9704513e5f609efe9d85eabff2d3ca92bea0d45eb3977d43448d7aab68"
+      "size": 10683,
+      "sha256": "171eaa2944bdd56468ac33b5b3d0851eb36c3825192696e6161e595256bf409f"
     },
     {
       "path": "src/hooks/ble/readCardLogControlSafely.ts",
       "size": 692,
       "sha256": "d5cfac4d6e4d2cdf55419ff2f0cd2a32380aba0b7fba80fcbe9d8db1f9703d0a"
+    },
+    {
+      "path": "src/hooks/ble/readRouteIdentity.ts",
+      "size": 1096,
+      "sha256": "964f738cabb895cc4070285d3d048a36b734a0d4e6e9a46e34416a49b7315051"
     },
     {
       "path": "src/hooks/ble/scanMessages.ts",
@@ -1469,8 +1724,8 @@
     },
     {
       "path": "src/hooks/ble/types.ts",
-      "size": 6013,
-      "sha256": "f4d66e707852ee1765dcaec47899fc4fc8150677fb63df0220fa0956d25ce61e"
+      "size": 6787,
+      "sha256": "ee551465ac335182c02bd1d82f30e406209c1e41820a7afda67c6aa15e170240"
     },
     {
       "path": "src/hooks/ble/useBLECardLogRuntimeSync.ts",
@@ -1479,13 +1734,13 @@
     },
     {
       "path": "src/hooks/ble/useBLEConnectionLifecycle.ts",
-      "size": 29547,
-      "sha256": "48aa5403081dc7624fe976a69642e23da3c575366dae3a0d4ac065081630090c"
+      "size": 33155,
+      "sha256": "cb8db05590b28b2abfe4b7835a66899c41a0fbfbffc8145fd1ead3909af83ac3"
     },
     {
       "path": "src/hooks/ble/useBLEDeviceDiscovery.ts",
-      "size": 4517,
-      "sha256": "fd7507a8137f6ac4ead9d1ee0e081f5dd54f004b62c89254c8d9ef57376ec93a"
+      "size": 5961,
+      "sha256": "fbfe61b57c638a91bf6bea8d42c242582537f02299009f288f5c822c551b41f3"
     },
     {
       "path": "src/hooks/ble/useBLEDeviceResetControl.ts",
@@ -1494,13 +1749,13 @@
     },
     {
       "path": "src/hooks/ble/useBLEFirmwareInfoRefresh.test.ts",
-      "size": 7312,
-      "sha256": "a3bd6b00f362e2aa5311ae0710c7496861d1b0445fad036eeb559d6a8d1b96bd"
+      "size": 7601,
+      "sha256": "c059c555ace3c05b4036cdf93fc5e229e06a32d5c9333f99adaff00d67b8b10a"
     },
     {
       "path": "src/hooks/ble/useBLEFirmwareInfoRefresh.ts",
-      "size": 4816,
-      "sha256": "780a28298bda577813ff7abf5d33c6777bb250da927e3426b9ba5fd19f139aeb"
+      "size": 4885,
+      "sha256": "ad92a4d453a17d4461f9211b7af3d973221aba5bb63810e61285550cf66fc284"
     },
     {
       "path": "src/hooks/ble/useBLEInitialization.ts",
@@ -1509,23 +1764,38 @@
     },
     {
       "path": "src/hooks/ble/useBLEInstalledDemoVerification.test.tsx",
-      "size": 6934,
-      "sha256": "7c58e4970bf7e8272a95f479ea370cbaacbaa42245e3f122107dc7a5a6fd9c73"
+      "size": 14908,
+      "sha256": "abeebebf5b0c2e398f88ceeaf6cf39c115e8a8becaf3d2c87d8478a83877df6a"
     },
     {
       "path": "src/hooks/ble/useBLEInstalledDemoVerification.ts",
-      "size": 4197,
-      "sha256": "d2118a3a91207e6ce37e2d23936756257a4be2feea818c66d9970e78e80afa77"
+      "size": 7962,
+      "sha256": "c1ced839f29a60a5a48700340e02e1f6cdf46772defaee535a2fd5d3983ee566"
     },
     {
       "path": "src/hooks/ble/useBLELedBrightnessControl.ts",
-      "size": 3029,
-      "sha256": "66d318a6b49d8bff974f09a2bef6a23fe2c1157c3a8009e6f135fb11a2c725a6"
+      "size": 3364,
+      "sha256": "1c3c7156d45a09089ec7042f734f2a9fca8b26c8fc5296302f228af0b4259fdc"
+    },
+    {
+      "path": "src/hooks/ble/useBLELedReadback.test.ts",
+      "size": 2371,
+      "sha256": "5529879d4127bda87e34203afd4461fb3225b844f32e935080564bdb61d8c9e9"
     },
     {
       "path": "src/hooks/ble/useBLELedWindReactiveControl.ts",
-      "size": 3632,
-      "sha256": "b463e1ee74cc0b20a1e2fba7d84f8fc264631e211fa66afa31570de44759a715"
+      "size": 3986,
+      "sha256": "a523f2ed473ec4e8491f08f132d0f99885741f2da0227499f0f68c37cfd62f25"
+    },
+    {
+      "path": "src/hooks/ble/useBLENfcRouting.test.ts",
+      "size": 8465,
+      "sha256": "e65f05bd3438a2c7a80b253b099ef41a96256192d5a4c5b5a14e1ada889fc09b"
+    },
+    {
+      "path": "src/hooks/ble/useBLENfcRouting.ts",
+      "size": 7792,
+      "sha256": "67e62056cfe15753ff1698c067c820f43931caec1646dd31a7a9c125ed6efb65"
     },
     {
       "path": "src/hooks/ble/useBLEOtaControl.ts",
@@ -1533,9 +1803,34 @@
       "sha256": "a7771c062a3a3473adf56063aa91e081499567cbbda5236b40e7c7268e37c568"
     },
     {
+      "path": "src/hooks/ble/useBLERecovery.test.ts",
+      "size": 6551,
+      "sha256": "ea5d8560e937423870f9afbb3ba3b9934d54c67ef7fb54d98734a0c7953cc0da"
+    },
+    {
+      "path": "src/hooks/ble/useBLERecovery.ts",
+      "size": 5502,
+      "sha256": "f5b7d97dd972cbfacf91bd65247b61320e7eb7cb60b376b051b94f422ddcb8df"
+    },
+    {
       "path": "src/hooks/ble/useBLERtcControl.ts",
-      "size": 7226,
-      "sha256": "52f478d296d8645de6e361dcb6d5e1183e69199453825950e2e85fada0729c23"
+      "size": 7330,
+      "sha256": "3a3846672364070a242456aade0366deab28a9f9e2cc8da1ce3ba2277f995faa"
+    },
+    {
+      "path": "src/hooks/ble/useBLESampleStreams.ts",
+      "size": 4133,
+      "sha256": "790f27dc2a79ef8eaee55be6c32d91675d6c1e970038117b2ecef9a17ff82753"
+    },
+    {
+      "path": "src/hooks/ble/useBLEShippingReport.test.tsx",
+      "size": 7800,
+      "sha256": "aa0688a997d4eec2277bca7b5db697740a2a5bafdcc237c6fd427cfe0aab3731"
+    },
+    {
+      "path": "src/hooks/ble/useBLEShippingReport.ts",
+      "size": 5492,
+      "sha256": "044b553947d800630ed3c5318330bffa9e05b076f17bf69c15f973898bcf40f5"
     },
     {
       "path": "src/hooks/ble/useBLEStatusUpdaters.ts",
@@ -1553,19 +1848,39 @@
       "sha256": "b105a12cb1a85190b657a3e219e2b78cedb915483a7d8c3a143273ecd7b18d05"
     },
     {
+      "path": "src/hooks/ble/useManualDisconnect.ts",
+      "size": 1512,
+      "sha256": "489aa852e1ba0a64215f2125d6e8499d67425007331a107abb7744c2616a08df"
+    },
+    {
+      "path": "src/hooks/ble/useNotificationHealth.ts",
+      "size": 5827,
+      "sha256": "6b11687a1bcec0516a4fe30c2f0023fd01f8e28bffcc0e7c386066a8bc11da1b"
+    },
+    {
+      "path": "src/hooks/ble/useRtcTimezoneRead.ts",
+      "size": 4631,
+      "sha256": "d3de8cfa990bfc7eab230731f2067183197d52b2d9511f047ec3841a11992a52"
+    },
+    {
       "path": "src/hooks/ble/useSensorNotificationPauseController.ts",
-      "size": 3737,
-      "sha256": "201b0aa78498c9bce1cab0aec015fc12af8dcdd954a8a2bbefd9e653d98d8f9f"
+      "size": 4272,
+      "sha256": "3f7c9e2c51c002c14f5d9e38d81195555f769ab826efb4e5d102489d7a64d70c"
     },
     {
       "path": "src/hooks/ble/useSensorUiFrameCommit.test.tsx",
-      "size": 6788,
-      "sha256": "659e7f15cd861a1866be54235c14247e2ff28209b0378b4980f663693b909443"
+      "size": 7738,
+      "sha256": "5e3ce38a766dd29e10222de39db5a36329f4e4c69c1da357f0c2266c0ef45817"
     },
     {
       "path": "src/hooks/ble/useSensorUiFrameCommit.ts",
-      "size": 4410,
-      "sha256": "388c23b1c2c78829b1533d9dcd19d3dfbf2fbeec03e37ce17018d25952a5dc7b"
+      "size": 4886,
+      "sha256": "f4ec67bb06f86c003c164c2c6edd488e6fd2850bc95a0d80496df0fa8cf48576"
+    },
+    {
+      "path": "src/hooks/logging/browserLogCadence.ts",
+      "size": 1574,
+      "sha256": "6a2f55e9e7990b5b0adaa0af62d20d141bf7351e22f5a20c4103a5c11b0c7234"
     },
     {
       "path": "src/hooks/logging/logRecordingPreferences.test.ts",
@@ -1574,28 +1889,33 @@
     },
     {
       "path": "src/hooks/logging/logRecordingPreferences.ts",
-      "size": 2851,
-      "sha256": "9f3ca462f91a51532bc882c042e7d340ab5229966d45745e82b15988edc339e1"
+      "size": 3026,
+      "sha256": "98deb96d85b272771701ca2936ba218d86d5448a0c9a8f0220b1f03028374f7f"
+    },
+    {
+      "path": "src/hooks/logging/logRecordingTypes.ts",
+      "size": 2762,
+      "sha256": "2cbe7604e72a1923328284d4261c5f5b0705665077fbf0ce9f5c2a1a0efff0d9"
     },
     {
       "path": "src/hooks/logging/logRecordingVisuals.test.ts",
-      "size": 5448,
-      "sha256": "6aa96d1a250a16e95d392d52bea9185abe0a4202eb9240acd8c4f8070eb5cfca"
+      "size": 6293,
+      "sha256": "0c7c989c5208ff143f129844761d2e7c3551fe1c78583a33c5dda89a754429e7"
     },
     {
       "path": "src/hooks/logging/logRecordingVisuals.ts",
-      "size": 3465,
-      "sha256": "90b38c0a899b3249b7ee54e6e3a2c0184ba261d421a08e8153492f47fc862c55"
+      "size": 4012,
+      "sha256": "c3e4be367e2e8de75b46cce2ee3eb9baef09ff3ad178987d24e2646e50052d17"
     },
     {
       "path": "src/hooks/logging/useLogRecording.test.tsx",
-      "size": 35109,
-      "sha256": "92ba27a802cc429aa93bee8dcd399d7a2a9e5260474e0cb350204ed7318995f8"
+      "size": 49865,
+      "sha256": "879971edbd7008d02d51c4b2c99696af754ab4c3b129b3a8020dbdba4958e728"
     },
     {
       "path": "src/hooks/logging/useLogRecording.ts",
-      "size": 22047,
-      "sha256": "7170a336b7ec661dfcd4483fd56eb1e9b17ad1258d3b4b8b72e380a289dbdc88"
+      "size": 26377,
+      "sha256": "8795500ff54d0b176b61a08d28a39b649ff6eb87862a4a49f6467ded34b2f623"
     },
     {
       "path": "src/hooks/logging/useRecordingElapsedTime.ts",
@@ -1603,24 +1923,39 @@
       "sha256": "fed74d479eb3567e757f1895c25a8085fa065ab2800929039ae283a24188db06"
     },
     {
+      "path": "src/hooks/useAppUpdateNotice.ts",
+      "size": 2392,
+      "sha256": "89c33153180932c86ab7f2432b7dca06db4ac3345377943fabfc249da7547aa5"
+    },
+    {
       "path": "src/hooks/useBLE.test.tsx",
-      "size": 98532,
-      "sha256": "063afe1336a7b647aa12730739cea7e29e9e0bd8eb30390490916c97e9f0aa0e"
+      "size": 150754,
+      "sha256": "fef571482b87c4cfe95e3e8d4e93c6c46152ec6d2121560491520dd2c714a5ed"
     },
     {
       "path": "src/hooks/useBLE.ts",
-      "size": 29591,
-      "sha256": "09d1a4045da8de3cbe961ab16ec3bec0de6a7deb3dd4e1a06eab5a96f4e170dd"
+      "size": 31470,
+      "sha256": "b4287a39504014e0a8b14539693e7cf0bfcd98dded02d3bb91cb11af90d0586f"
+    },
+    {
+      "path": "src/hooks/useFirmwareUpdateNotices.test.tsx",
+      "size": 3795,
+      "sha256": "75c8bd2f1ec18768eddd8241254de9afeb38775c68fe2520fd103d42eb35656c"
+    },
+    {
+      "path": "src/hooks/useFirmwareUpdateNotices.ts",
+      "size": 3489,
+      "sha256": "b53d1b4da9fdf54b1d72f1730a2a5a6fe881cf5be4a8d73e7dfd39027ad2215e"
     },
     {
       "path": "src/hooks/useLongPressSlideImageShare.test.tsx",
-      "size": 3374,
-      "sha256": "74f9dd728a243fa1a158382b174cfcffb757cb0bf78e48f234fced308ad59508"
+      "size": 4260,
+      "sha256": "5567f82efae392a3552f930e32543eb641f1c37752fd7affe0818774993fada1"
     },
     {
       "path": "src/hooks/useLongPressSlideImageShare.ts",
-      "size": 3402,
-      "sha256": "0d06c8dc5ec2d981241ad3f159670caf68cdfb2746d4e1c935d5e4ed7649c3b2"
+      "size": 3571,
+      "sha256": "3bac2d4894653fcb2ea11dcdb930825b64b5a5af39fb52954c068744ba6ede1b"
     },
     {
       "path": "src/hooks/useRovingRadioGroup.ts",
@@ -1629,13 +1964,13 @@
     },
     {
       "path": "src/hooks/useSensorData.test.tsx",
-      "size": 26363,
-      "sha256": "7f07d19e7e801cf91985994bd92f7de100000dda544df282b11ce8c32aa48d7d"
+      "size": 26039,
+      "sha256": "336cdaf9d8ee2ec12c3a78f1de995253f8afe384415f2220f77f0eb9841c8713"
     },
     {
       "path": "src/hooks/useSensorData.ts",
-      "size": 13699,
-      "sha256": "ca7e1510ac9f1755dd3edb4fbc483e034992699c1fa95fddbc60507cd0e0edc8"
+      "size": 13366,
+      "sha256": "bb094f33fe08e6d6e7fa9cc93e70888c77c6597a4a80195c172ee4914e645fdf"
     },
     {
       "path": "src/hooks/useTrueHeading.ts",
@@ -1644,38 +1979,48 @@
     },
     {
       "path": "src/hooks/useUniversalAppLinks.test.tsx",
-      "size": 4455,
-      "sha256": "6e02049c786f46ac25f4f357106d88dbb146992b47d2685a859d1d5e46c9d678"
+      "size": 10475,
+      "sha256": "489b12304520f6bf294f249e8159a6391a38041a81644f9aabb540312ea5d8f1"
     },
     {
       "path": "src/hooks/useUniversalAppLinks.ts",
-      "size": 1581,
-      "sha256": "950dfdf8e620a3c72c9a1ba20ad80bc827eb556681ac218fdc2813476fcd20df"
+      "size": 3430,
+      "sha256": "bb6b940bfc71339996bab013dc91b2d2d0373dad1cf280d2430465d3ccff3fd2"
+    },
+    {
+      "path": "src/hooks/useUsb.test.tsx",
+      "size": 8024,
+      "sha256": "f06e695adb48ce23f925a22e99f28c05c71225e76fa7dc77dd50fb9258acb2de"
+    },
+    {
+      "path": "src/hooks/useUsb.ts",
+      "size": 5827,
+      "sha256": "0f0094e2a8d4a54d5bcde28306910be98d0a2037d4969eb22e0096e500aa1f8c"
     },
     {
       "path": "src/hooks/useWindPip.test.ts",
-      "size": 8948,
-      "sha256": "a4827f7e85f63fb5ad1c9bb6ac93c6fb1235ade6b56911906b32d06d0d133357"
+      "size": 15247,
+      "sha256": "23bac19e6b41b513e274c29372a7a7ea186f3eabeebf332c1fbbbe8457dcb22e"
     },
     {
       "path": "src/hooks/useWindPip.ts",
-      "size": 6687,
-      "sha256": "9d2e18b9331b988f7492751018a2e42c760d25876f75ec60ceb5455916f2a6fc"
+      "size": 9197,
+      "sha256": "11e085c4316bb8255001196f18191f21be6074514cd65cb8b9dc36ff092d15bd"
     },
     {
       "path": "src/hooks/useWindReferenceNavigation.test.ts",
-      "size": 8366,
-      "sha256": "730b04d6dc421492163376cffa1c32a1eb23b22064f037e11c2c42623f93b0d4"
+      "size": 13555,
+      "sha256": "245124ade0f7bc0f51d3cded7a27492838a491d864e0efe6e63fcaaf6d178209"
     },
     {
       "path": "src/hooks/useWindReferenceNavigation.ts",
-      "size": 8665,
-      "sha256": "fa59cab7a9a875cad2991671746a61ab5dfb66086ded9e119a2ef168050c0fef"
+      "size": 9438,
+      "sha256": "e8581e6814cf77591b6b8ec290df5f370750a8e30820d316383657911d4820ce"
     },
     {
       "path": "src/main.tsx",
-      "size": 805,
-      "sha256": "782350820d0c43cf080010b766df8a45e3f843af43f8201884a5bf06db2c49ab"
+      "size": 1186,
+      "sha256": "f435a9b752d9a137a6f2cb3876070319b1075cd38324d4c6aed4da98b9b0f90e"
     },
     {
       "path": "src/pages/Dashboard.css",
@@ -1684,18 +2029,23 @@
     },
     {
       "path": "src/pages/Dashboard.test.tsx",
-      "size": 75325,
-      "sha256": "1ecd5b6dd8cabe71bd645f2c0cf8756956fbf5cadee3be9d26b147134aa3a5a6"
+      "size": 88137,
+      "sha256": "b10307eef9f8e1d73616743436a2bf7cf198c52b6b3a995c2c646a3323be9e32"
     },
     {
       "path": "src/pages/Dashboard.tsx",
-      "size": 24216,
-      "sha256": "3b06efccf1b3ac669d8b8e8646b2eacda94eee202ceb78601c0256201e03f300"
+      "size": 27390,
+      "sha256": "db80560574c12ae5227caaa539da73d2548d2dcbfd5bf6687a39f6c24a9ea006"
     },
     {
       "path": "src/pages/dashboard/browserScreenOrientation.ts",
       "size": 1134,
       "sha256": "657b4b1fb6153b47ff336faff9e76b5755d04e6acadc460894cc71edd7f8ff81"
+    },
+    {
+      "path": "src/pages/dashboard/cardRecordingState.ts",
+      "size": 4363,
+      "sha256": "422914df4d56eb95d1991cc958f06d317e7bac8c2221bcb26bbfe67e94656e8f"
     },
     {
       "path": "src/pages/dashboard/chartScaleCycle.test.ts",
@@ -1709,8 +2059,8 @@
     },
     {
       "path": "src/pages/dashboard/dashboard-base-controls.css",
-      "size": 8449,
-      "sha256": "3011b46fce9dd905095d2210c078d7153c0e2b5fee610d25c01ceeb3fa8ff2ec"
+      "size": 9213,
+      "sha256": "6017635ddc0e540b02dfd85d602d101064c67ff1e6b9669bf32bb3583147702f"
     },
     {
       "path": "src/pages/dashboard/dashboard-carousel-surface.css",
@@ -1719,23 +2069,23 @@
     },
     {
       "path": "src/pages/dashboard/dashboard-chart-fullscreen.css",
-      "size": 3983,
-      "sha256": "1ca457a9ddec84a9725fe01a5d56d1c563107b5c1bbf4f66b117b482550d4b6e"
+      "size": 4090,
+      "sha256": "d024a51b2e74958e1e9d9da0646f16d876a57cfd72cd5c79d1e2161fb871e0d8"
     },
     {
       "path": "src/pages/dashboard/dashboard-log-recording-status.css",
-      "size": 13046,
-      "sha256": "2ef0905b1f98e88ba4e8d30ff8bdf08a88cea6ee8d78ef3b19d44089401e6143"
+      "size": 12690,
+      "sha256": "3f59c40384099965f37bbec0efa0d564c88806b9ca3cdfc0d72ee5312896b0e4"
     },
     {
       "path": "src/pages/dashboard/dashboard-metrics-layout.css",
-      "size": 737,
-      "sha256": "21f56cb4812585f11359ba4fe94cba5559e58b144a2f1547f928360ece396c90"
+      "size": 729,
+      "sha256": "462c4c835877857e28f32fcc988aaac9a63c9ee164406128517ae348baf6cd13"
     },
     {
       "path": "src/pages/dashboard/dashboard-segment-controls.css",
-      "size": 2949,
-      "sha256": "5ba0f08cdb0e80e16b22820e404958e490a8415aaf96989297f0f9de2b83546a"
+      "size": 3291,
+      "sha256": "f97ea2997b5f4728cdb2bec55b7d2514fe1e17c9ef6d70fedcaaeb660382aeb7"
     },
     {
       "path": "src/pages/dashboard/dashboard-semantic-states.css",
@@ -1744,23 +2094,23 @@
     },
     {
       "path": "src/pages/dashboard/dashboard-slides-metrics.css",
-      "size": 10470,
-      "sha256": "d46bd1461795e68a2578253cd7113a59d70d8c14d90cb2ffcb760cc8d7c6fb58"
+      "size": 10925,
+      "sha256": "d04fa272ef3a0b32e4a76d94c9e2b9e3f05424536b2f46201b19dabdd0a13b48"
     },
     {
       "path": "src/pages/dashboard/dashboard-status-responsive.css",
-      "size": 4373,
-      "sha256": "26b9d7a15f8590c6d03644b92b327dec3d82cf67921336bd3ec790256b6470e4"
+      "size": 4837,
+      "sha256": "c49040e41bef5756da213b1ec771169666c8b0027a191c04f3933d5024b5b71a"
     },
     {
       "path": "src/pages/dashboard/dashboard-visual-refresh.css",
-      "size": 16210,
-      "sha256": "21d366099d33b5b3ba4d9be6ad1e6cf858a12f50ac43ecf70f844b5ffa1c343f"
+      "size": 15356,
+      "sha256": "e9b8517171bccb8f7409330bc439d9671b1cc7d87643d954792e3edda14528c4"
     },
     {
       "path": "src/pages/dashboard/dashboardCardDensity.test.ts",
-      "size": 11337,
-      "sha256": "6cc252859b44d1d0f4072a8a73ff47622c5619209f718320d1d10e2a0af3fd05"
+      "size": 12523,
+      "sha256": "82a7bbc9e3579950501b8078cd6d7af26c94b18f3fe9a5fad86c030d6ffdd811"
     },
     {
       "path": "src/pages/dashboard/dashboardCarouselHeight.test.ts",
@@ -1778,14 +2128,54 @@
       "sha256": "4072b78cba8dbbfe626bf5aa17736ed2b354fe66e207c6e73c6ba4141e8a1e95"
     },
     {
+      "path": "src/pages/dashboard/DashboardConnectionStatus.test.tsx",
+      "size": 6705,
+      "sha256": "7a17f04b7babe305f45266dd98c78d87fc4f8728bd554397a8c47e18f8d87a63"
+    },
+    {
+      "path": "src/pages/dashboard/DashboardConnectionStatus.tsx",
+      "size": 4077,
+      "sha256": "fb108a13c41d61e6e6fa19f358d8552c1da8cfda11bade56d2004132614841fb"
+    },
+    {
       "path": "src/pages/dashboard/dashboardSensorBoundary.tsx",
-      "size": 1391,
-      "sha256": "c79be58646f629367a9953d85d3c893f9beb5e95383f2f9ef3d5ec6588569d43"
+      "size": 1727,
+      "sha256": "f8d38df903d6bf9a30a6a28eea80ca6eb0825d3f6dab60b3fee917914bd34830"
     },
     {
       "path": "src/pages/dashboard/dashboardSwiperOptions.ts",
-      "size": 862,
-      "sha256": "8c5d32095b72a56791bc701a2dbf3b080babf0758ebbad62dd97258ed1aca9f6"
+      "size": 1384,
+      "sha256": "f5de2b8700f62d88fb2b32d193472050e7a31bdd93f773c4fe67de169a4bc735"
+    },
+    {
+      "path": "src/pages/dashboard/DashboardUpdateNotices.test.tsx",
+      "size": 12173,
+      "sha256": "ba484cd89d9f72c074b29c583a4817861cc2612d3d0530ca5fb5d716bfa58d20"
+    },
+    {
+      "path": "src/pages/dashboard/DashboardUpdateNotices.tsx",
+      "size": 7141,
+      "sha256": "04d83c4a3e0c59c1be56153f69aba7fe3853063eca599d82b42c59cc49ddeac9"
+    },
+    {
+      "path": "src/pages/dashboard/diagnosis.ts",
+      "size": 1479,
+      "sha256": "9362629d119c869dd1087a71a57ae17279e4c9f4d2f5c773300b699edc3b2914"
+    },
+    {
+      "path": "src/pages/dashboard/DiagnosticCopy.tsx",
+      "size": 1111,
+      "sha256": "82d7fdb4931b4209c12ea275ce129882e6e36523a5928d1e87987dd7e8d0bfe6"
+    },
+    {
+      "path": "src/pages/dashboard/featureUpdates.ts",
+      "size": 4136,
+      "sha256": "ec87aa1f2d5f82c386db26c1f6834ca6391cb32ae9bb81b3e5689e8fbc83a32e"
+    },
+    {
+      "path": "src/pages/dashboard/HeaderBrand.tsx",
+      "size": 594,
+      "sha256": "6ed252a0f3e1819405bc37365a2c2e9946f76d768007f417972459a3d7834902"
     },
     {
       "path": "src/pages/dashboard/nativeDeviceOrientation.ts",
@@ -1793,9 +2183,34 @@
       "sha256": "7aacf53b299d039b22a2ed7f0ca9215e5c8749566fcc4089a3408af1267235c0"
     },
     {
+      "path": "src/pages/dashboard/PanelRecovery.css",
+      "size": 690,
+      "sha256": "59548f5c7120e9a151a2c4380de48d3dc0231131e346ac76a295d899ccab4cc6"
+    },
+    {
+      "path": "src/pages/dashboard/PanelRecovery.test.tsx",
+      "size": 3004,
+      "sha256": "f8353e85eab2a7369353dc37d880801719ea4556043e8fd838bf09e166d5fba6"
+    },
+    {
+      "path": "src/pages/dashboard/PanelRecovery.tsx",
+      "size": 3403,
+      "sha256": "f6f03581911f8afacd99e38038f8a8691012de8067359a5c88c580955b41352d"
+    },
+    {
+      "path": "src/pages/dashboard/PreferenceNotice.tsx",
+      "size": 1148,
+      "sha256": "7046c0ce516a5bb585bf52f0897ffc225d36815edfd2c8e32799ae182eb2ca65"
+    },
+    {
       "path": "src/pages/dashboard/swiperRuntime.ts",
       "size": 735,
       "sha256": "379263a26d376e0af2245c2c12880dea6c4fe1865d5cf3bc1bca6194877dd339"
+    },
+    {
+      "path": "src/pages/dashboard/update-dialog.css",
+      "size": 3825,
+      "sha256": "bae3e3df9e3b8dbad9a3b58c708b094cf34af562312974f54806543acefbd4a1"
     },
     {
       "path": "src/pages/dashboard/upsideDownPopover.test.ts",
@@ -1806,6 +2221,16 @@
       "path": "src/pages/dashboard/upsideDownPopover.ts",
       "size": 1401,
       "sha256": "0d5be0a70d8a53a6756982ef58bae2e79bef09997d06726b064550eee49ba00a"
+    },
+    {
+      "path": "src/pages/dashboard/usb-connection.css",
+      "size": 2707,
+      "sha256": "6bccd5addcb6dd40a4d1e8fd7423591d23b5715e6108d00cc5defa58d119fd41"
+    },
+    {
+      "path": "src/pages/dashboard/UsbConnectionCard.tsx",
+      "size": 3999,
+      "sha256": "ade1445faf983fdf13bb72683ac009b9acc5c475331843fb10a3e24749bbb993"
     },
     {
       "path": "src/pages/dashboard/useBLEBackgroundNotificationPolicy.test.ts",
@@ -1819,13 +2244,13 @@
     },
     {
       "path": "src/pages/dashboard/useBleConnectionModal.test.tsx",
-      "size": 5249,
-      "sha256": "dfa6839c2725143121717b45ee8dce97f9c76aa68797cfee194405b8ca6466ee"
+      "size": 7512,
+      "sha256": "f220fd37db3b3f44e6008550fb379e584f4c56e2cf3d6645de11a1162278d1f6"
     },
     {
       "path": "src/pages/dashboard/useBleConnectionModal.ts",
-      "size": 2944,
-      "sha256": "00f45c2620cdcff30d7cf422f9075d419af6414d5bee13da2966153c19e18003"
+      "size": 3557,
+      "sha256": "b45580bbf9c88feab0aea2445a999f551ab78561c8fd6ca862fdc156acc5c000"
     },
     {
       "path": "src/pages/dashboard/useContinuousNativeBleScan.test.tsx",
@@ -1838,9 +2263,24 @@
       "sha256": "020603db95473281eef6bb30457dbbd9eb3ef8d63a8ca6a618c51ef2888d6843"
     },
     {
+      "path": "src/pages/dashboard/useDashboardNfc.test.ts",
+      "size": 26643,
+      "sha256": "a036954894c2a43fca49b2aed1b858bc25d2a45c75a866263fd04861367c7177"
+    },
+    {
+      "path": "src/pages/dashboard/useDashboardNfc.ts",
+      "size": 19020,
+      "sha256": "27dd17470b0117e985b22992c797724e7ed4872055cb7b9416fa289b53bafd2e"
+    },
+    {
       "path": "src/pages/dashboard/useDashboardOrientationFlip.ts",
       "size": 4828,
       "sha256": "53c05d8f8997761193c31089b64d3569128dd27a6d8d4ddbfad4b6202578e65e"
+    },
+    {
+      "path": "src/pages/dashboard/useDebugTelemetry.ts",
+      "size": 1640,
+      "sha256": "2b6549236e2c19c38772dd61dc8c63a7d02d7e4340e0b6355fababead5d54a5a"
     },
     {
       "path": "src/pages/dashboard/useNativeScreenMetrics.ts",
@@ -1856,6 +2296,11 @@
       "path": "src/pages/dashboard/useThemeBackgroundSync.ts",
       "size": 1877,
       "sha256": "0c6d28535a371c9e28763eb0e2b89d65c24cb6e805c0552d8369008a5d48639f"
+    },
+    {
+      "path": "src/pages/dashboard/WebNfcRecovery.test.tsx",
+      "size": 8006,
+      "sha256": "721f259e4b206ffa13dbd733658c4b90edd89aead7d263c9a69325b1df4beb2b"
     },
     {
       "path": "src/pages/dashboardVisibility.test.ts",
@@ -1879,8 +2324,8 @@
     },
     {
       "path": "src/services/ble/bleConstants.ts",
-      "size": 2321,
-      "sha256": "7b05e075cc4edd6b06a228106fe0b7aa2a7200058fdc0b9fc35ed925e7ddc5a6"
+      "size": 2511,
+      "sha256": "eddceb39e69a8ba003833be68bc524636c8887df5875a99afee43e46760246c1"
     },
     {
       "path": "src/services/ble/bleDataParser.test.ts",
@@ -1889,8 +2334,8 @@
     },
     {
       "path": "src/services/ble/bleDataParser.ts",
-      "size": 15863,
-      "sha256": "968bbf27d9855e410c6f15420fc52698309a39f7e40c8f3bdf5722b49a1fbe38"
+      "size": 15581,
+      "sha256": "89706ea44e3b61201398e1f3f3196397314942f5ad24d3d50ed6e167b473df15"
     },
     {
       "path": "src/services/ble/bleLogger.ts",
@@ -1899,13 +2344,13 @@
     },
     {
       "path": "src/services/ble/CapacitorBLEAdapter.test.ts",
-      "size": 37692,
-      "sha256": "88e8bda966c3b86825ee921cd36a8e9c43db3a49bcbe2a9c22b3b30e6492c293"
+      "size": 52673,
+      "sha256": "574fd5e005a0205e49c19b00853809630acc32b5c939ef5f2a916701fc0c412c"
     },
     {
       "path": "src/services/ble/CapacitorBLEAdapter.ts",
-      "size": 21274,
-      "sha256": "d1cd541262d6e4d0bc860ff6a3e221fb9dc28a452ef97ad915adac00723e53c4"
+      "size": 23955,
+      "sha256": "9726a221d93f5ab74cef6651fb8a065f1f2ad9c93396f56fcfe66d5d7487b619"
     },
     {
       "path": "src/services/ble/capacitorBleDeviceIdentify.ts",
@@ -1914,8 +2359,8 @@
     },
     {
       "path": "src/services/ble/capacitorBleFeatureAccessors.ts",
-      "size": 17012,
-      "sha256": "5c4f39643a3554f618ba08e13a7a9d9a4b9a7bdbb27d065f2ea763722966ab5a"
+      "size": 17328,
+      "sha256": "d028c26dda1ee8cf673299711367d5ebbf65f1eabfbd70e00e0a6951b4926690"
     },
     {
       "path": "src/services/ble/capacitorBleRtcTimezoneAccessors.ts",
@@ -1924,48 +2369,48 @@
     },
     {
       "path": "src/services/ble/capacitorBleScanner.test.ts",
-      "size": 12681,
-      "sha256": "ca04a66ae0b37acf3e3d7ad421931f378afb24fd0e103fcdfd5c314b8a55397f"
+      "size": 14393,
+      "sha256": "99012583bf1aeb2ade53f3192f1d029961c5838224469ad64f52a2161a27aeb0"
     },
     {
       "path": "src/services/ble/capacitorBleScanner.ts",
-      "size": 4441,
-      "sha256": "83e917916017d8d3662d047e9f0fb04f6b46c9cdf798307249b4bcad76b001f0"
+      "size": 5029,
+      "sha256": "8a87f8a83fd29a57bfe57bb565a1b9cd6bc5bcb30f9bbb7c9017757c36855e8f"
     },
     {
       "path": "src/services/ble/capacitorBleScanResults.test.ts",
-      "size": 1227,
-      "sha256": "d0e8cb62a17e89e39a991680a8b439b182cee5b8de51ce8ec12698c877444592"
+      "size": 2040,
+      "sha256": "1eddddbb794dd19657bcdb9e90fd964b145a03752044b37e14febe828d2d0e43"
     },
     {
       "path": "src/services/ble/capacitorBleScanResults.ts",
-      "size": 2068,
-      "sha256": "faaac88b6912dbadb1cde39ae64878bc85f94a28bd77020d021ac24db6348d80"
+      "size": 2698,
+      "sha256": "d6bfe2ba6b05e2a37c772a60b79ba8ce2423e69a32478f3410292e18061bf188"
     },
     {
       "path": "src/services/ble/capacitorBleSensorNotifications.ts",
-      "size": 9536,
-      "sha256": "6c99e7e5a99bda43f77a07459c93e5cdf1fb508ba6ab4549461f2caf20500f0a"
+      "size": 10420,
+      "sha256": "683a0054b15871747817d020d6b2af826cf6cfa501b2c76feeb17c8a99421aaf"
     },
     {
       "path": "src/services/ble/cardLogControl.test.ts",
-      "size": 1436,
-      "sha256": "cb8305f2067a4758a237a09784193c0de16dccca56f2a920831934632e3e2a2a"
+      "size": 6088,
+      "sha256": "ce04f833ff2cc5cca62f5e3a6b3d4a6b1d2b5abe2a0043952546a970e85c5627"
     },
     {
       "path": "src/services/ble/cardLogControl.ts",
-      "size": 1694,
-      "sha256": "efd7352f31cb4c81367f8cac4c156e78edf4240b746e60c938f2d24be2838a2f"
+      "size": 4338,
+      "sha256": "cf0fd8897ed3f72c258093a5b027cade0921e8b7203c217f36d1776a73a91cf3"
     },
     {
       "path": "src/services/ble/cardLogSettings.test.ts",
-      "size": 3476,
-      "sha256": "011b8a000d716a1daffed117304afa5b0aa0f2843c114d0df72db87cf1c9851f"
+      "size": 4435,
+      "sha256": "007f1f7bd53e571a08c83a94769e80277177c042681246eab4f56140d12a31ac"
     },
     {
       "path": "src/services/ble/cardLogSettings.ts",
-      "size": 3082,
-      "sha256": "a2b8ee5938664c27b686fdbb79808948edf334becf30b03d4b150254b6fbf2a8"
+      "size": 2960,
+      "sha256": "ae597859b4c15ab6feafa7c0260665d098cfa287784a2694f01a04617fb36a3e"
     },
     {
       "path": "src/services/ble/deviceIdentity.test.ts",
@@ -1999,8 +2444,13 @@
     },
     {
       "path": "src/services/ble/deviceStatus.ts",
-      "size": 1391,
-      "sha256": "032439a9396b669cfacfe5a1f61bbed3890c560d74527c957087520d4bcda3ae"
+      "size": 2034,
+      "sha256": "70b987766438a097d06756a9c0ec4c313d12d797d392365e9c9c1293c42ad800"
+    },
+    {
+      "path": "src/services/ble/findWebCharacteristic.ts",
+      "size": 874,
+      "sha256": "cca2e10636e9f092c0ee05d9a6579bea655ba3b2e8725240a3beace6cc66cbb5"
     },
     {
       "path": "src/services/ble/i2cConfigControl.test.ts",
@@ -2009,13 +2459,13 @@
     },
     {
       "path": "src/services/ble/i2cConfigControl.ts",
-      "size": 4527,
-      "sha256": "7a128c1ac9bb337d639cd0ae3a732d51dd45d40b26dc9484d8cb2202d9a76027"
+      "size": 4571,
+      "sha256": "7e82ba60597f429015d8ea038497dbeb845d0b1c6a0248132459f31e3908dcfb"
     },
     {
       "path": "src/services/ble/IBLEAdapter.ts",
-      "size": 5051,
-      "sha256": "c645cdb0d6ff24cd9232a7a91a28ed0ad28dc18b4d7fd0b31263ec4aac919820"
+      "size": 5502,
+      "sha256": "03635e4696d5a6a039f2689748fef0c14d881dad920ec3e1dab4e41f18d5f9de"
     },
     {
       "path": "src/services/ble/index.ts",
@@ -2044,23 +2494,23 @@
     },
     {
       "path": "src/services/ble/otaControl.test.ts",
-      "size": 5792,
-      "sha256": "7e84a52e2c95e9f33507a01c81357e3b7cc0f4576151a1fc8f41779286b713f8"
+      "size": 6914,
+      "sha256": "e92b3b4fc0ea245b2f698ae8d4bfc93516a9e307b93f3e448303240d86fea8cf"
     },
     {
       "path": "src/services/ble/otaControl.ts",
-      "size": 3641,
-      "sha256": "bc32cd49ba4f206e8757e4324ebb303eeaccdb59afbeafa89c7471b38f1f76ce"
+      "size": 4226,
+      "sha256": "f7f83d848ef5f4894cb0790ec48c92264dbe3099af4e7ceb829bf28671a5846e"
     },
     {
       "path": "src/services/ble/platformDetector.test.ts",
-      "size": 3276,
-      "sha256": "66e72f9371239fe3d89acde5a144d70c5f7537dd042b299c13d732310f64616e"
+      "size": 5800,
+      "sha256": "98492038b6535a1e9d052ef35f9e87656671e460c7a710a82c9565ddd3c4335c"
     },
     {
       "path": "src/services/ble/platformDetector.ts",
-      "size": 4424,
-      "sha256": "baebb92a36c6bffdc54dee8fcb2a391bc7efe5d4015729a21d235680735bfc2c"
+      "size": 5863,
+      "sha256": "2bcf8adbe4ac09e12351a349f1028faea79fc77f0c5a276eae2549d599ae04d1"
     },
     {
       "path": "src/services/ble/rtcOffsetEvaluation.test.ts",
@@ -2084,8 +2534,38 @@
     },
     {
       "path": "src/services/ble/sensorDataDefaults.ts",
-      "size": 523,
-      "sha256": "4abb2045164106a5e65281ba64bec6020481cb404728f9ea85a95a32d9bb48fc"
+      "size": 504,
+      "sha256": "98fe8376a649c1d7715dd0c9c38976d6a2da52f6cc32142165381c87118d4a91"
+    },
+    {
+      "path": "src/services/ble/shippingReportAccessors.ts",
+      "size": 3894,
+      "sha256": "ebc5f2955827e87a2811d1a832e3b919dd951ce37a7639afc1118112d0f40f5b"
+    },
+    {
+      "path": "src/services/ble/shippingReportDisplay.ts",
+      "size": 3959,
+      "sha256": "16c765b73369a0e13a44b8198789cb1dfe44a46d6cab0112a787799f3b8f3306"
+    },
+    {
+      "path": "src/services/ble/shippingReportProtocol.test.ts",
+      "size": 10690,
+      "sha256": "a95438f4714c7ebc11a4e7a364f353b44d8bd284dd57ab1709eed17549e8f855"
+    },
+    {
+      "path": "src/services/ble/shippingReportProtocol.ts",
+      "size": 10148,
+      "sha256": "6089919331036d658da9924adb3a8d905a5b0cc9e4f6e9c32099b8951c95f448"
+    },
+    {
+      "path": "src/services/ble/shippingReportRead.test.ts",
+      "size": 13194,
+      "sha256": "43329bf7a52fdebb9e58cb4ce62192d8be9ab01013ff900ea675dbfc1726454d"
+    },
+    {
+      "path": "src/services/ble/shippingReportRead.ts",
+      "size": 3696,
+      "sha256": "5f3f0cb5ea6deae9c914413ae64c9dcef2c3ff6cd9e4b631eb616c5b4447dfe1"
     },
     {
       "path": "src/services/ble/stm32UpdateControl.test.ts",
@@ -2099,13 +2579,13 @@
     },
     {
       "path": "src/services/ble/WebBLEAdapter.test.ts",
-      "size": 39402,
-      "sha256": "02b10c5902a11e32b23a53dcb3ff0d9c1a092f5de358d22ff43ea0df5f2248d9"
+      "size": 48602,
+      "sha256": "b542867897e3a89ec1d1e69cc7182aa01e0c43a1800c80d67c09f1a36d441362"
     },
     {
       "path": "src/services/ble/WebBLEAdapter.ts",
-      "size": 22980,
-      "sha256": "2adbd43f7b3d5cc58cb4cacada4a4a6485dd12153f814e72208166328e913aa1"
+      "size": 24940,
+      "sha256": "c48ec900e220eae60befe4e01ac644c9285b8aa8cf91e295d8a0081f56644805"
     },
     {
       "path": "src/services/ble/webBleAdapterHelpers.ts",
@@ -2114,8 +2594,8 @@
     },
     {
       "path": "src/services/ble/webBleCardLogNotifications.ts",
-      "size": 1215,
-      "sha256": "a552b4baa42a7ac957faff6b4b231e7e0c6088338180d6c6b04ee2e37a2ab026"
+      "size": 1228,
+      "sha256": "e7b30221916e1ca2bbbfbddc2359c6c7fcc5afacc94c7562cd383630808a773a"
     },
     {
       "path": "src/services/ble/webBleDiscovery.ts",
@@ -2124,8 +2604,13 @@
     },
     {
       "path": "src/services/ble/webBleFeatureAccessors.ts",
-      "size": 19326,
-      "sha256": "e279ea685abf4af799c3ab0cbd4dd770c869f9597238b337d0b413acd204f832"
+      "size": 19740,
+      "sha256": "ba95b5bad1d6f8560274658a241dae5f4c157b04f63e153a65358e00a3d0e8e2"
+    },
+    {
+      "path": "src/services/ble/webBleRegistration.ts",
+      "size": 1017,
+      "sha256": "44741bd6a9258cf862034972863209c81640d1d2b6b2396a16e6bf509f606d20"
     },
     {
       "path": "src/services/ble/webBleRtcTimezoneAccessors.ts",
@@ -2134,23 +2619,23 @@
     },
     {
       "path": "src/services/ble/webBleSensorNotifications.ts",
-      "size": 11777,
-      "sha256": "899382be2077dd51beb0541009099cbd6768a1ae7f9ded0afd3249928afdbfa1"
+      "size": 13006,
+      "sha256": "e5f0aae1274571d9dddfded0af71dba1c14b5de5a0e9291dd00525c708682d0c"
     },
     {
       "path": "src/services/browserLog/BrowserLogWriter.test.ts",
-      "size": 17788,
-      "sha256": "fc0eb06074d5f81aad01d1144d08588b8694e72f7641ad93d7813361841c55f7"
+      "size": 33469,
+      "sha256": "0b2fc886bf34126ab5982bb49d45fc0ccae9bb6ec30cc6082cfb03fd4648c233"
     },
     {
       "path": "src/services/browserLog/BrowserLogWriter.ts",
-      "size": 23495,
-      "sha256": "1ac99c3cfd6422b3356910767560977f1bb76b5abb4863607a430942d106f8db"
+      "size": 26030,
+      "sha256": "c0a0bd9de43a69004805bd042bd519b991d713be615970f41f607b46ec652084"
     },
     {
       "path": "src/services/browserLog/catalog.ts",
-      "size": 2448,
-      "sha256": "50c8e9d08441a3f895fbaa8adde1720e5bd26bf64e25ff6c1f028678e3cc383d"
+      "size": 2705,
+      "sha256": "e686647450932f1c5b5ec96e730c0f32e80347141a19a9c96891bd0b247b7473"
     },
     {
       "path": "src/services/browserLog/csv.ts",
@@ -2164,8 +2649,8 @@
     },
     {
       "path": "src/services/browserLog/exportFiles.ts",
-      "size": 11327,
-      "sha256": "810d15fc5858df55684826dc4f46643034975b228d3fe228fec62b5b469aad24"
+      "size": 14122,
+      "sha256": "881f86a6c29208c0d24131aadcfbf752b387cb0707cc48b5e671f48a29160949"
     },
     {
       "path": "src/services/browserLog/index.ts",
@@ -2188,19 +2673,24 @@
       "sha256": "22e0679fff58da6e2fee5c0e816e83b03bf73e0ef279ab6f1ad892ce2054ae9c"
     },
     {
+      "path": "src/services/browserLog/review.ts",
+      "size": 6771,
+      "sha256": "ec6c327eda22b95f2ec35ff2d51619aa2987a3cc79a4e0f9a35342761da6d8ef"
+    },
+    {
       "path": "src/services/browserLog/store.test.ts",
-      "size": 5933,
-      "sha256": "12cef3d88279801ba23a8b7fb5a4235f85fae442e74fbe6b8dd71a07bf17646b"
+      "size": 17721,
+      "sha256": "128d92f6bd55848247c12f0d6e433c324ee6b9f6e6fb9a4fafabcc115f82e2e1"
     },
     {
       "path": "src/services/browserLog/store.ts",
-      "size": 11506,
-      "sha256": "0a5929ddbb6d4384b4872ffa17abeea3606a9e6dafa051cb84a1515f8eb40caa"
+      "size": 11903,
+      "sha256": "95700711a1a939f78fd56621868c3d2e209b39744cf5ff6fa8fb1d922ffbe54f"
     },
     {
       "path": "src/services/browserLog/types.ts",
-      "size": 3184,
-      "sha256": "89c5bc18a095cdf7327d6816f16c9005fbf5d3d428dced970124341c143e25a7"
+      "size": 3663,
+      "sha256": "26a082cc49183d22dd3b7db5b22560ee95a7f04ca4b116aed613344611383af0"
     },
     {
       "path": "src/services/chartFullscreen.ts",
@@ -2249,8 +2739,8 @@
     },
     {
       "path": "src/services/nativeRuntime.ts",
-      "size": 698,
-      "sha256": "fc81f6240d44f907e0e2303c1b1beed8c4edb5cbd55bda578ee4d8982b9be0a6"
+      "size": 724,
+      "sha256": "b3c162997a27b04674d0377cbbba157379326de62b24a2d1642917f8e99ab644"
     },
     {
       "path": "src/services/nativeSlideImageShare.test.ts",
@@ -2279,48 +2769,88 @@
     },
     {
       "path": "src/services/nativeWindPip.ts",
-      "size": 3284,
-      "sha256": "2b5a1be2934f65e29b68d018485b920452d714eb0900be00c6892d74ebc6fcd7"
+      "size": 3422,
+      "sha256": "c2c2245835365425b5bcf68f981b4e31172476b8b167ed6098a8d350bce8dd94"
     },
     {
       "path": "src/services/nativeWindPipLifecycle.test.ts",
-      "size": 5100,
-      "sha256": "9a3bc2dfd3bc62d36079519d8be3da22131ebb5e886a4037d5b2f75c87cff5bc"
+      "size": 5597,
+      "sha256": "54e88ed8c591cfc6590c3c13e0053682ebbe24a03e7535749b41a1c2b77ddd01"
+    },
+    {
+      "path": "src/services/nfc/intent.ts",
+      "size": 829,
+      "sha256": "196a627ba2a1b59ec3752e3091d40fc91d7927a75351b651f224c5fadc9a8810"
+    },
+    {
+      "path": "src/services/nfc/nfcReader.test.ts",
+      "size": 5258,
+      "sha256": "71bd460f95d9b6d4f2ea0b952cc1f9cc0db24ae73389dec30c16985978ac195c"
+    },
+    {
+      "path": "src/services/nfc/nfcReader.ts",
+      "size": 5339,
+      "sha256": "6a210bfc02c11d264a21cd919f8ae43fe5fd79d840384104b4daeeb90d32974d"
+    },
+    {
+      "path": "src/services/nfc/routing.test.ts",
+      "size": 3915,
+      "sha256": "99650f46c811c6a3cf35927ca7bfa96bc7862205b288c69ee25507df0ed941a8"
+    },
+    {
+      "path": "src/services/nfc/routing.ts",
+      "size": 2738,
+      "sha256": "15b5e8bd15754323eb43d86a291ea39edb41d6bae81691cb065cd2b1399a0763"
+    },
+    {
+      "path": "src/services/offlineShell.ts",
+      "size": 2212,
+      "sha256": "de801f5e7e30127138407fbcb0c870f52f576ee9057ddc347053be1edd1ac4ea"
     },
     {
       "path": "src/services/ota/esp32FirmwareIdentity.test.ts",
-      "size": 2300,
-      "sha256": "a9d684732cfe311b6dc1b147eb97cacaf1aaae1aff4e8bafb0a933792d685e0a"
+      "size": 5214,
+      "sha256": "2d9b47b7d85b3d1b4c3343d7aeeee4d32df082542aa4f21f5b45e44cefa51915"
     },
     {
       "path": "src/services/ota/esp32FirmwareIdentity.ts",
-      "size": 3384,
-      "sha256": "646056a1060414fac0facd80288938f70fe38c04cecc4ebd14776f621ac6c41e"
+      "size": 5594,
+      "sha256": "d3b888e14825837053fb7ed5019fb03f3e45183893fb997c761b75168520fe81"
+    },
+    {
+      "path": "src/services/ota/esp32OtaTransfer.test.ts",
+      "size": 1979,
+      "sha256": "3e4710b622bc3dbd394e0f461f3b3d0f04b31d4c313cc94d140ec15e5c712b48"
     },
     {
       "path": "src/services/ota/esp32OtaTransfer.ts",
-      "size": 2696,
-      "sha256": "01619c2d68fd5e78b2a6011ef6013d08e68568521fcb48c455021d3eb9254dcd"
+      "size": 4617,
+      "sha256": "c9278f965c44ae084f5c019ce56769e2900c3cd1698079a54a0f05db52ec487f"
+    },
+    {
+      "path": "src/services/ota/firmwarePortalContract.test.ts",
+      "size": 15167,
+      "sha256": "b3b9d13ce9544294229dce2443788da66808dee19ba2ef06a925374ee0be5501"
     },
     {
       "path": "src/services/ota/firmwareReleaseCatalog.test.ts",
-      "size": 4309,
-      "sha256": "2014f714e186446fe69b9f0051080109e622a585704122c8f47ebc9cf6794d1c"
+      "size": 5043,
+      "sha256": "977cbbc30a52887784f963719f79af3817f6b6c97fea11a7c29a3a51048d3f62"
     },
     {
       "path": "src/services/ota/firmwareReleaseCatalog.ts",
-      "size": 5998,
-      "sha256": "ce31c52362d8832383614b6512bb09317d443a62fee6824bd86ca946d76a10ef"
+      "size": 6531,
+      "sha256": "bb60d160481d257b6e5dd8139eb8cb06a10e1bba2d3cd9f851cd4a7931aa3597"
     },
     {
       "path": "src/services/ota/initialDemoOta.test.ts",
-      "size": 2109,
-      "sha256": "36f82e3c27698e57bdb5ff4af54f746225b885d59caf281a704c2f06e1908691"
+      "size": 2893,
+      "sha256": "1475aa1b439bde5b82a9793f7c70b3f2332fc8a29020bd55ac198db5edd3bb5f"
     },
     {
       "path": "src/services/ota/initialDemoOta.ts",
-      "size": 2524,
-      "sha256": "313d9fab0a0c4101c66d0060e166b7165a53b6cfa4786455dfeb923f40e97edb"
+      "size": 3620,
+      "sha256": "e5da65c81ffb3c1f2ca5564d86691123749f104f248b00f6bb40a760cb6d2ae8"
     },
     {
       "path": "src/services/ota/nativeSoftAp.test.ts",
@@ -2329,18 +2859,28 @@
     },
     {
       "path": "src/services/ota/nativeSoftAp.ts",
-      "size": 6469,
-      "sha256": "a00dcde352ef13970d9aba414ffea462ee9fd74213b4a9b6dbb31be656bf93d8"
+      "size": 6421,
+      "sha256": "7fe6b88b76594b3577af63283a48341f6dd810464c6960d3dac8eca4ac5e6d01"
+    },
+    {
+      "path": "src/services/ota/releaseEndpoint.test.ts",
+      "size": 843,
+      "sha256": "13905fd38cffb4f0bce88a006bdd7ec95721c4984926b9aec53276db9fd6f218"
+    },
+    {
+      "path": "src/services/ota/releaseEndpoint.ts",
+      "size": 590,
+      "sha256": "f25787df038854178eaf5fd665976600906d6db0c545be89704d17f67ce26824"
     },
     {
       "path": "src/services/ota/stm32FirmwareReleaseCatalog.test.ts",
-      "size": 5894,
-      "sha256": "d306fc9db38d26039802f45f184a5f553282382681a9404d82f6a8298acbdeaa"
+      "size": 6678,
+      "sha256": "0ea4c98def7b6d47cd4b6729d723ce86ac35b5de089fbfb032f17ca6495d1a71"
     },
     {
       "path": "src/services/ota/stm32FirmwareReleaseCatalog.ts",
-      "size": 7047,
-      "sha256": "ffa3f5309e9d1740e3f5c0f0ea6b964c048744b9d39a7a8226b430f881264787"
+      "size": 7677,
+      "sha256": "029b57be7c434fb97aedf33433b57580b853bc8d53813082652d0af26ab5c3be"
     },
     {
       "path": "src/services/ota/stm32FirmwareVersion.test.ts",
@@ -2359,13 +2899,13 @@
     },
     {
       "path": "src/services/ota/stm32OtaTransfer.test.ts",
-      "size": 17837,
-      "sha256": "761fb3d121712b4e5edf449a0d7b3d6fb397ee2cbe9161cc372e0b988e16ab11"
+      "size": 18302,
+      "sha256": "7dc5957fbc86469ff2a0d36a22cb6d20bad831b12a15ee8cb5c76084a51e4e5d"
     },
     {
       "path": "src/services/ota/stm32OtaTransfer.ts",
-      "size": 17364,
-      "sha256": "f24db27faa7fccfa2e57bdd6192f76261ad99a2783094d334dd29fb07ff7d8a7"
+      "size": 17884,
+      "sha256": "457be5b97a79db219d3012dc3093ab88182dfbdd71befcb7708a36fe27e60f3e"
     },
     {
       "path": "src/services/timezoneCatalog.test.ts",
@@ -2376,6 +2916,36 @@
       "path": "src/services/timezoneCatalog.ts",
       "size": 2096,
       "sha256": "32548704dda6b851540fe8960495950f3f213ea0d5fd59fd6b3cf976e41a6d0b"
+    },
+    {
+      "path": "src/services/updateNotices.test.ts",
+      "size": 16274,
+      "sha256": "dca7dd8a47300c0ef6dbcea23e8e8bbaad724d76bc3e1912c8b509ba87a611a7"
+    },
+    {
+      "path": "src/services/updateNotices.ts",
+      "size": 14640,
+      "sha256": "44362ee78ad8d5bd1001019b09d8f1a61f347be010e2ff1cc2909a1087e37ebd"
+    },
+    {
+      "path": "src/services/usb/measurement.test.ts",
+      "size": 11831,
+      "sha256": "b153938b9d198479799616b9dd30bdb040b30a5d5368c4666e07b5c37de214c6"
+    },
+    {
+      "path": "src/services/usb/measurement.ts",
+      "size": 12390,
+      "sha256": "1896656c7476dc2d6f81fd1cf7ab1a8dc2cd75ab8e6f6f1cf926e68a0df34713"
+    },
+    {
+      "path": "src/services/usb/transport.test.ts",
+      "size": 2435,
+      "sha256": "7b12c659509350bb556a97e003aacbf14a4246e305fa3f941cc116efb2a3a352"
+    },
+    {
+      "path": "src/services/usb/transport.ts",
+      "size": 2454,
+      "sha256": "7508e7dc6e37fb9c433fa51fde74c5aa70296f8f32d412e01d5c7db75087e177"
     },
     {
       "path": "src/setupTests.ts",
@@ -2389,18 +2959,23 @@
     },
     {
       "path": "src/theme/variables.css",
-      "size": 5251,
-      "sha256": "930873bdd587cc3c4accbf4c2e4ca21cc011931cd3a2c6d7d6beddc7057d28aa"
+      "size": 6144,
+      "sha256": "5acb2cd599c960ebaaca7afc296d9ea090ad43987f90509861432204485a6e64"
     },
     {
       "path": "src/types/ble.ts",
-      "size": 9741,
-      "sha256": "29b4bcb230aba9cc15800153e3bda547daefd23869c0fdaf753913b54652b1d1"
+      "size": 9821,
+      "sha256": "3e3bd4b706f886307c16ccebbef6ee6789fbc8f32dff0edbefb5738be6fc0269"
     },
     {
       "path": "src/types/bleMaintenance.ts",
       "size": 2513,
       "sha256": "cd6e66fd3aeb2f1d801771cd6ff64f63a6cf01118675d00bf1ff7bec7431ef04"
+    },
+    {
+      "path": "src/types/directionalSensitivityReference.ts",
+      "size": 687,
+      "sha256": "cf0157574e2af6c307f489f9d299d9b91a72048d596888a5f4a665605bef543e"
     },
     {
       "path": "src/types/rtcTimezone.ts",
@@ -2409,8 +2984,13 @@
     },
     {
       "path": "src/types/sensor.ts",
-      "size": 2267,
-      "sha256": "0c4760bb6486278432aa2a1ed8158e2135401b954208f7c53dcef27bfdaddb4c"
+      "size": 2299,
+      "sha256": "e088a2f7d3f14d37b7dfb6ebc6f6720179b72421ae3fa354422c3d7e62d4566c"
+    },
+    {
+      "path": "src/types/shippingReport.ts",
+      "size": 1521,
+      "sha256": "56f34c257719f361737d84675fd7cc7c9f799c6ff24718ec716a93b255010486"
     },
     {
       "path": "src/utils/buildInfo.ts",
@@ -2419,23 +2999,28 @@
     },
     {
       "path": "src/utils/derivedWindMetrics.test.ts",
-      "size": 3556,
-      "sha256": "4506663700769021a33dcfb6371704ec35ad5423aaf546c9b771721d4a485c91"
+      "size": 4069,
+      "sha256": "0d18e70327b208e939ad78d60096143eeebbcbe4c6a7be06f728dec37e3752fa"
     },
     {
       "path": "src/utils/derivedWindMetrics.ts",
-      "size": 3582,
-      "sha256": "aa7d6c743c7f318decc6e1a91364bf2368c80b438437ccc509f6f102e12022c9"
+      "size": 4479,
+      "sha256": "e616cf96f88282c43941c78c7670fe25270df761d4eb8babbe3fa02258d5de65"
     },
     {
       "path": "src/utils/normalizeBleUserMessage.test.ts",
-      "size": 1776,
-      "sha256": "59e7c17e25836ac7c77333aa64138bca1437ff1827af0ab784a6fb162ed16a92"
+      "size": 1887,
+      "sha256": "27e443a5ff1aca41b2fea09265e0266f31df3a21174a72b7e499bfb4f1b3b6fa"
     },
     {
       "path": "src/utils/normalizeBleUserMessage.ts",
-      "size": 629,
-      "sha256": "28a11bb193042ecc784baeef028fcedc13dfd5a614825ce3cf4f58e7e487b97f"
+      "size": 674,
+      "sha256": "9c05116528f6d39933f5d4d7c8db364f4e82f641f25f54a4fd05602380d05a52"
+    },
+    {
+      "path": "src/utils/preferenceNotice.ts",
+      "size": 295,
+      "sha256": "c68f1008d335424c48ee62a0a0df1ac8b720c3bd9723ff8012694cc595a758ec"
     },
     {
       "path": "src/utils/renderPerfDiagnostics.test.ts",
@@ -2459,13 +3044,18 @@
     },
     {
       "path": "src/utils/trueWind.test.ts",
-      "size": 6403,
-      "sha256": "1c0e52b4d6402a7542b31a949830a8b972cd9be5e54f6056f75906140d5a05e6"
+      "size": 15671,
+      "sha256": "a7bc9dcd36398f2668fd685aff4167ab5ff8995fa1cf041d886a01d70c07a5ad"
     },
     {
       "path": "src/utils/trueWind.ts",
-      "size": 9475,
-      "sha256": "0b1d590593f7746a47f072918809dbfe7606c0c9db2bbbd768c8f2cbbb3b2cff"
+      "size": 10584,
+      "sha256": "2a6909d19c0e05b8ea6077d11eb50415f475f5dc2b378729687c75019b7a8a7d"
+    },
+    {
+      "path": "src/utils/windDirectionDisplay.ts",
+      "size": 263,
+      "sha256": "d0b5a55053747718bed503a08582ca7d56317cf9e7b6c9acba78f26609313d19"
     },
     {
       "path": "src/utils/windSpeedConverter.test.ts",
@@ -2474,8 +3064,8 @@
     },
     {
       "path": "src/utils/windSpeedConverter.ts",
-      "size": 1770,
-      "sha256": "bf44a0a29ef46c7be0c48b4922ce15f50002d3666b98538d07c6b9299c845d05"
+      "size": 2180,
+      "sha256": "0ea7bdaa80ddbadc9f7760a86f159b600640afbef0e8796481d60de736458d7a"
     },
     {
       "path": "src/vite-env.d.ts",
@@ -2489,8 +3079,8 @@
     },
     {
       "path": "test-support/stm32-update-fixtures.ts",
-      "size": 3140,
-      "sha256": "eca2eb7f2dd5dbd782ce367ed0c044e0bfd3a6b2f9e471f8267a8f769537c9ec"
+      "size": 3169,
+      "sha256": "f0782598cee60a79d81d2c2a36c0524e4426d104336666339e5a5d22eef42ec8"
     },
     {
       "path": "test-support/Stm32PanelControllerHarness.tsx",
@@ -2543,9 +3133,19 @@
       "sha256": "84cbca14c482e4f65a91b7a5a215fa12bc23e83436660d2740502f14607cca3a"
     },
     {
+      "path": "worker/androidRelease.ts",
+      "size": 1492,
+      "sha256": "52ac10ff683cb2d28bb2d0ce3bd94ff9bb8ce38570af58935324e767dcd8349a"
+    },
+    {
+      "path": "worker/appStoreRelease.ts",
+      "size": 3157,
+      "sha256": "7c22ba41031ed7d4abe3f3ca76ad3ec186c18a715b76fc9f204245c0f05cc601"
+    },
+    {
       "path": "worker/catalog.ts",
-      "size": 9734,
-      "sha256": "84da735d8bb8f03b7a4c433cf735ab8b8dd2262a35bee769a80c9a2fd16cec63"
+      "size": 10415,
+      "sha256": "5d24089200a8c7f79a6efdf74911827535357a935fbbac52eda75dc835d6c5db"
     },
     {
       "path": "worker/download.ts",
@@ -2554,33 +3154,33 @@
     },
     {
       "path": "worker/environment.ts",
-      "size": 431,
-      "sha256": "1f71cf00d742e51d84ba04b5230e1b4c046ddacbd34c366e89b3d03645548fad"
+      "size": 475,
+      "sha256": "2aa218174f9046e82de478776099366eee7041609d8b4eeb91c72ea3ee6d8c99"
     },
     {
       "path": "worker/http.ts",
-      "size": 4344,
-      "sha256": "0cf5039ca3481c43efbace96d6682510a7e6785227e6aaae7df93cc0571f998a"
+      "size": 4686,
+      "sha256": "90798a89bdfca29fee3e2cb1574b660b3d9397285e51f7f840ebb67e32306d35"
     },
     {
       "path": "worker/index.test.ts",
-      "size": 17203,
-      "sha256": "d1085ea9984e72214b9150dbfde8db9bbfd56c0409d822ace6eaddcac14797c5"
+      "size": 22026,
+      "sha256": "5a5234d8357ed6276b9d2e0fe3d458233c402f2a8cd56457132766a8c88ab5c3"
     },
     {
       "path": "worker/index.ts",
-      "size": 2099,
-      "sha256": "e36111a5efa86a161c2bf6ec9c9c23a1e78ace3ff75e65e671224ce09453e228"
+      "size": 2314,
+      "sha256": "02d4eb78dc467276b6436c1474471c577832d340705f1cbde90653caaeb7cc64"
     },
     {
       "path": "worker/releaseIdentity.ts",
-      "size": 2199,
-      "sha256": "95597a1ff13ba60f17f5894c71c5447b259ec86a8638b65cb288a67ccd0cdb66"
+      "size": 2424,
+      "sha256": "c839b305667d41ae8719f753b299f5d309e2d37d2d340adfe298a0c02ca701aa"
     },
     {
       "path": "worker/routes.ts",
-      "size": 7870,
-      "sha256": "6ed79843a41df6f68cc0686b717616cd9e4ba4dc32d46bc02c784df66b258910"
+      "size": 7914,
+      "sha256": "4f64a42b4a46b90b93444e053414c5ecad2b8beef0438751cc5f22b025f233a9"
     },
     {
       "path": "worker/token.ts",
@@ -2599,7 +3199,7 @@
       "protocolVersion": 3,
       "esp32PublicReleaseTag": "esp32-fw-v1.0.0-r9",
       "esp32SourceSnapshotSha256": "65576e43c92e8179f359efafe1d7b34fadf9b0764845395a567b0bcd0d7bb3c0",
-      "sha256": "e998626f5b03e54c6e427498bb4542394236907890e611b8beeb45de7ae8f512"
+      "sha256": "f45967acf169e52b096fd37efd5ce1caaba134b340e74876fe369c901162bda3"
     }
   ]
 }

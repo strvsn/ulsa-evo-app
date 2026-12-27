@@ -122,7 +122,7 @@ describe('stm32OtaTransfer', () => {
     ['sync-probe', probeStm32BootloaderSync],
     ['cancel', cancelStm32FirmwareUpdate],
   ] as const)('marks the %s request as local-network HTTP', async (endpoint, request) => {
-    const fetchMock = vi.fn(async () => jsonResponse(status()));
+    const fetchMock = vi.fn(async () => jsonResponse(status(), { status: endpoint === 'write' ? 202 : 200 }));
     vi.stubGlobal('fetch', fetchMock);
     await request(session);
     expect(fetchMock).toHaveBeenCalledWith(
@@ -437,6 +437,12 @@ describe('stm32OtaTransfer', () => {
     await expect(request()).rejects.toBeInstanceOf(Stm32StatusResponseError);
   });
 
+  it.each(['', 'x'.repeat(64), undefined])('refuses invalid SHA before sending (%s)', async sha => {
+    vi.stubGlobal('XMLHttpRequest', MockXMLHttpRequest);
+    await expect(uploadStm32FirmwarePackage(session, new File(['pkg'], 'pkg'), undefined, sha)).rejects.toThrow();
+    expect(MockXMLHttpRequest.instances).toHaveLength(0);
+  });
+
   it('uploads the package as multipart form data and resolves status JSON', async () => {
     vi.stubGlobal('XMLHttpRequest', MockXMLHttpRequest);
     const progress = vi.fn();
@@ -469,18 +475,18 @@ describe('stm32OtaTransfer', () => {
     vi.stubGlobal('XMLHttpRequest', MockXMLHttpRequest);
     const file = new File(['pkg'], 'stm32.ulsa-stm32pkg');
 
-    const timeoutPromise = uploadStm32FirmwarePackage(session, file);
+    const timeoutPromise = uploadStm32FirmwarePackage(session, file, undefined, 'a'.repeat(64));
     MockXMLHttpRequest.instances[0].ontimeout?.({} as ProgressEvent);
     await expect(timeoutPromise).rejects.toBeInstanceOf(Stm32PackageUploadTimeoutError);
 
-    const connectionPromise = uploadStm32FirmwarePackage(session, file);
+    const connectionPromise = uploadStm32FirmwarePackage(session, file, undefined, 'a'.repeat(64));
     MockXMLHttpRequest.instances[1].onerror?.({} as ProgressEvent);
     await expect(connectionPromise).rejects.toBeInstanceOf(Stm32PackageUploadConnectionError);
   });
 
   it('rejects a partial upload response through the shared runtime validator', async () => {
     vi.stubGlobal('XMLHttpRequest', MockXMLHttpRequest);
-    const result = uploadStm32FirmwarePackage(session, new File(['pkg'], 'stm32.ulsa-stm32pkg'));
+    const result = uploadStm32FirmwarePackage(session, new File(['pkg'], 'stm32.ulsa-stm32pkg'), undefined, 'a'.repeat(64));
     const rejection = expect(result).rejects.toBeInstanceOf(Stm32StatusResponseError);
     const xhr = MockXMLHttpRequest.instances[0];
     xhr.status = 200;

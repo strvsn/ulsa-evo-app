@@ -1,5 +1,7 @@
 import type { BrowserLogStatus, LogRecordingMode } from '../../services/browserLog';
 
+export const LOG_CONNECTION_HINT = 'BLEデバイスを接続するとログ記録を開始できます';
+
 export type LogRecordingDestination = 'card' | 'browser';
 export type LogRecordingDestinationState = 'disabled' | 'ready' | 'recording' | 'error';
 
@@ -32,6 +34,7 @@ type RecordingDestinationOptions = {
   connectionState: 'connected' | string;
   cardLoggingActive: boolean;
   cardAvailable: boolean;
+  cardUnknown?: boolean;
   cardErrorActive: boolean;
   cardActivityNotice?: string;
   cardStopReasonCode?: number | null;
@@ -70,7 +73,7 @@ export const getLogRecordingDestinations = ({
   mode,
   connectionState,
   cardLoggingActive,
-  cardAvailable,
+  cardAvailable, cardUnknown,
   cardErrorActive,
   cardActivityNotice,
   cardStopReasonCode,
@@ -78,7 +81,10 @@ export const getLogRecordingDestinations = ({
 }: RecordingDestinationOptions): LogRecordingDestinationStatus[] => {
   const cardSelected = modeUsesCard(mode) || cardLoggingActive;
   const browserSelected = modeUsesBrowser(mode) || browserLogStatus.active;
-  const cardState: LogRecordingDestinationState = cardActivityNotice ? 'ready' : cardErrorActive
+  const waiting = browserLogStatus.active && !browserLogStatus.error &&
+    (connectionState !== 'connected' || browserLogStatus.waitingForWind);
+  const checking = cardSelected && cardUnknown && !cardErrorActive;
+  const cardState: LogRecordingDestinationState = checking ? 'ready' : cardActivityNotice ? 'ready' : cardErrorActive
     ? 'error'
     : cardLoggingActive
       ? 'recording'
@@ -87,7 +93,7 @@ export const getLogRecordingDestinations = ({
         : 'disabled';
   const browserState: LogRecordingDestinationState = browserLogStatus.error
     ? 'error'
-    : browserLogStatus.active
+    : waiting ? 'ready' : browserLogStatus.active
       ? 'recording'
       : modeUsesBrowser(mode)
         ? 'ready'
@@ -100,7 +106,8 @@ export const getLogRecordingDestinations = ({
       state: cardState,
       ...(cardState === 'error' ? { detail: formatCardLogErrorDetail(cardStopReasonCode) } : {}),
       ...(cardActivityNotice ? { detail: cardActivityNotice } : {}),
+      ...(checking ? { detail: connectionState === 'connected' ? '確認中' : '未確認' } : {}),
     },
-    { destination: 'browser', selected: browserSelected, state: browserState },
+    { destination: 'browser', selected: browserSelected, state: browserState, ...(waiting ? { detail: '受信待ち' } : {}) },
   ];
 };

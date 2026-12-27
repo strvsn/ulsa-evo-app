@@ -82,6 +82,10 @@
       "uuid": "e147a12a-67ff-4249-930b-c35d372ba018"
     },
     {
+      "name": "LINK_HISTORY",
+      "uuid": "e147a12a-67ff-4249-930b-c35d372ba01c"
+    },
+    {
       "name": "LOCAL_TIME_INFORMATION",
       "uuid": "00002a0f-0000-1000-8000-00805f9b34fb"
     },
@@ -114,6 +118,18 @@
       "uuid": "e147a12a-67ff-4249-930b-c35d372ba003"
     },
     {
+      "name": "SERIAL_NUMBER",
+      "uuid": "00002a25-0000-1000-8000-00805f9b34fb"
+    },
+    {
+      "name": "SHIPPING_REPORT_CONTROL",
+      "uuid": "e147a12a-67ff-4249-930b-c35d372ba01a"
+    },
+    {
+      "name": "SHIPPING_REPORT_DATA",
+      "uuid": "e147a12a-67ff-4249-930b-c35d372ba01b"
+    },
+    {
       "name": "SOFTWARE_REVISION",
       "uuid": "00002a28-0000-1000-8000-00805f9b34fb"
     },
@@ -136,10 +152,6 @@
     {
       "name": "ULSA_WIND",
       "uuid": "e147a12a-67ff-4249-930b-c35d372ba000"
-    },
-    {
-      "name": "WIND_AXIS_SPEEDS",
-      "uuid": "e147a12a-67ff-4249-930b-c35d372ba015"
     }
   ]
 }

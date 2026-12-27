@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBLE, type BLEDeviceInfo } from './useBLE';
@@ -5,6 +6,12 @@ import type { BLEConnectionState, IBLEAdapter, NotificationStartResult } from '.
 import type { DeviceInfo, DeviceModeStatus, LEDBrightnessStatus, CardLogControlStatus, CardLogDetailStatus, CardStatus, SensorData, RtcTimezoneStatus } from '../types/ble';
 import { CARD_LOG_CONTROL_FALLBACK_REFRESH_MS } from './ble/constants';
 import { useBleConnectionModal } from '../pages/dashboard/useBleConnectionModal';
+import shippingFixture from '../../contracts/shipping-report-v1.fixture.json';
+import { parseShippingReport } from '../services/ble/shippingReportProtocol';
+import { BleClient } from '@capacitor-community/bluetooth-le';
+import { writeWebBleCardLogging } from '../services/ble/webBleFeatureAccessors';
+import { writeCapacitorBleCardLogging } from '../services/ble/capacitorBleFeatureAccessors';
+import { parseCardLogDetailStatus } from '../services/ble/bleDataParser';
 vi.mock('../services/ble', () => ({
     BLENotSupportedError: class BLENotSupportedError extends Error {
     },
@@ -27,7 +34,6 @@ const createNotificationResult = (overrides: Partial<NotificationStartResult> = 
     optional: {
         soundSpeed: false,
         headingSpeed: false,
-        windAxisSpeeds: false,
         sensorStatus: false,
         ...overrides.optional,
     },
@@ -35,12 +41,10 @@ const createNotificationResult = (overrides: Partial<NotificationStartResult> = 
 });
 const liveSample: SensorData = {
     windSpeed: 1.23,
-    windSpeedA: null,
-    windSpeedB: null,
     windDirection: 42,
     temperature: 24.5,
-    soundSpeed: 344.2,
-    headingSpeed: 0,
+    soundSpeed: Number.NaN,
+    headingSpeed: Number.NaN,
     sensorStatus: 0,
     timestamp: 1234,
 };
@@ -146,6 +150,7 @@ const createRtcTimezoneStatus = (overrides: Partial<RtcTimezoneStatus> = {}): Rt
     ...overrides,
 });
 const createAdapter = (): IBLEAdapter => ({
+    getShippingReport: vi.fn().mockResolvedValue(null),
     initialize: vi.fn().mockResolvedValue(undefined),
     scanAndSelect: vi.fn().mockResolvedValue(null),
     scanDevices: vi.fn().mockResolvedValue([]),
@@ -163,6 +168,7 @@ const createAdapter = (): IBLEAdapter => ({
         manufacturerName: '',
         modelNumber: '',
     }),
+    getProductSerialNumber: vi.fn().mockResolvedValue(null),
     getStm32FirmwareVersion: vi.fn().mockResolvedValue(null),
     getSampleMetadataStatus: vi.fn().mockResolvedValue(null),
     getDeviceHealthStatus: vi.fn().mockResolvedValue(null),
@@ -687,12 +693,53 @@ describe('useBLE', () => {
         expect(result.current.connectionState).toBe('connected');
         await waitFor(() => expect(adapter.writeI2cConfig).toHaveBeenCalledWith({ op: 'read' }));
         await waitFor(() => expect(result.current.i2cConfigStatus).toEqual(readI2cStatus));
-        resolveDeviceInfo({
-            firmwareRevision: '',
-            softwareRevision: '',
-            manufacturerName: '',
-            modelNumber: '',
+        await act(async () => {
+            resolveDeviceInfo({
+                firmwareRevision: '1.0.2',
+                softwareRevision: '',
+                manufacturerName: '',
+                modelNumber: '',
+            });
         });
+        expect(result.current.deviceInfo?.firmwareRevision).toBe('1.0.2');
+    });
+    it('keeps legacy Device Information and BLE live when optional NFC serial stalls', async () => {
+        const adapter = createAdapter();
+        let finishSerial!: (serial: string | null) => void;
+        adapter.getProductSerialNumber = vi.fn(() => new Promise<string | null>((resolve) => {
+            finishSerial = resolve;
+        }));
+        vi.mocked(adapter.getDeviceInfo).mockResolvedValue({
+            productSerial: null, firmwareRevision: '1.0.2', softwareRevision: 'r1.gabcdef0.demo',
+            manufacturerName: 'STRVSN', modelNumber: 'ULSA EVO',
+        });
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => {
+            await result.current.connectToDevice({ deviceId: 'device-a', name: 'ULSA EVO #1' });
+        });
+        await waitFor(() => expect(result.current.deviceInfo?.firmwareRevision).toBe('1.0.2'));
+        expect(result.current.connectionState).toBe('connected');
+        expect(result.current.deviceInfo?.productSerial).toBeNull();
+        await act(async () => { finishSerial(null); });
+    });
+    it('ignores a manual mode refresh completed after disconnect', async () => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => { await result.current.connectToDevice({ deviceId: 'device-a', name: 'ULSA EVO' }); });
+        let finish!: (value: DeviceModeStatus) => void;
+        vi.mocked(adapter.getDeviceModeStatus).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+        await act(async () => {
+            const pending = result.current.refreshDeviceModeStatus();
+            await result.current.disconnect();
+            finish(readyDeviceModeStatus);
+            await pending;
+        });
+        expect(result.current.deviceModeStatus).toBeNull();
+        expect(result.current.deviceModeLastReadAt).toBeNull();
     });
     it('does not apply delayed optional results after disconnect', async () => {
         const adapter = createAdapter();
@@ -738,7 +785,56 @@ describe('useBLE', () => {
         await waitFor(() => expect(result.current.dataState).toBe('live'));
         expect(timelineSamples.at(-1)?.windSpeed).toBe(liveSample.windSpeed);
         unsubscribe();
-        resolveI2cRead(readI2cStatus);
+        await act(async () => { resolveI2cRead(readI2cStatus); });
+        expect(result.current.i2cConfigStatus).toEqual(readI2cStatus);
+    });
+    it.each(['ios', 'web'] as const)('keeps every timeline sample while a %s report read is pending', async (platform) => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEPlatformInfo).mockReturnValue({ platform, adapterType: platform === 'ios' ? 'Capacitor' : 'WebBluetooth', isSupported: true });
+        vi.mocked(adapter.getConnectionState).mockReturnValue('connected');
+        let finishReport!: (value: null) => void;
+        vi.mocked(adapter.getShippingReport).mockReturnValue(new Promise((resolve) => { finishReport = resolve; }));
+        let emit!: Parameters<IBLEAdapter['startSensorNotifications']>[0];
+        vi.mocked(adapter.startSensorNotifications).mockImplementation(async (callback) => { emit = callback; return createNotificationResult(); });
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => { await result.current.connectToDevice({ deviceId: 'device-a', name: 'ULSA EVO #1' }); });
+        expect(adapter.getShippingReport).not.toHaveBeenCalled();
+        const samples: SensorData[] = [];
+        result.current.subscribeTimelineSamples((sample) => samples.push(sample));
+        const previousStops = vi.mocked(adapter.stopSensorNotifications).mock.calls.length;
+        let pending!: Promise<void>;
+        act(() => { pending = result.current.loadShippingReport(); });
+        expect(result.current.shippingReportState.status).toBe('loading');
+        await act(async () => {
+            for (let index = 0; index < 20; index++)
+                emit({ changedField: 'windSpeed', latestSnapshot: { ...liveSample, windSpeed: index }, receivedAt: Date.now() + index });
+        });
+        expect(samples.map((sample) => sample.windSpeed)).toEqual(Array.from({ length: 20 }, (_, index) => {
+            void _;
+            return index;
+        }));
+        expect(result.current.connectionState).toBe('connected');
+        expect(adapter.stopSensorNotifications).toHaveBeenCalledTimes(previousStops);
+        await act(async () => { finishReport(null); await pending; });
+    });
+    it.each(['setAvgCycle', 'clearError'] as const)('invalidates the loaded report for %s but not a read-only refresh', async (op) => {
+        const adapter = createAdapter();
+        vi.mocked(adapter.getConnectionState).mockReturnValue('connected');
+        vi.mocked(adapter.getShippingReport).mockResolvedValue(parseShippingReport(new DataView(Uint8Array.from(shippingFixture.bytes).buffer)));
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => { await result.current.connectToDevice({ deviceId: 'device-a', name: 'ULSA EVO #1' }); });
+        await act(() => result.current.loadShippingReport());
+        expect(result.current.shippingReportState.status).toBe('ready');
+        await act(() => result.current.writeI2cConfig({ op: 'read' }));
+        expect(result.current.shippingReportState.status).toBe('ready');
+        await act(() => result.current.writeI2cConfig(op === 'clearError' ? { op } : { op, value: 2 }));
+        expect(result.current.shippingReportState.status).toBe('stale');
+        await act(() => result.current.loadShippingReport());
+        expect(adapter.getShippingReport).toHaveBeenCalledOnce();
     });
     it('ignores sensor notifications retained by an old connection after disconnect', async () => {
         const adapter = createAdapter();
@@ -813,6 +909,375 @@ describe('useBLE', () => {
         expect(result.current.error).toContain('custom service');
         consoleError.mockRestore();
     });
+    it.each(['ios', 'web'] as const)('clears a rejected Demo connection without reconnecting on %s', async (platform) => {
+        const adapter = createAdapter();
+        const candidate = { deviceId: 'rejected', name: 'ULSA EVO #0', nodeId: 0 };
+        vi.mocked(getBLEPlatformInfo).mockReturnValue({
+            platform, adapterType: platform === 'web' ? 'WebBluetooth' : 'Capacitor', isSupported: true,
+        });
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        vi.mocked(adapter.scanAndSelect).mockResolvedValue(candidate);
+        adapter.scanDevices = vi.fn().mockResolvedValue([candidate]);
+        vi.mocked(adapter.getConnectionState).mockReturnValue('connected');
+        vi.mocked(adapter.getDeviceInfo).mockResolvedValue({
+            firmwareRevision: '1.0.3', softwareRevision: 'r12.gbbbbbbbbbbbb.demo',
+            manufacturerName: 'STRVSN', modelNumber: 'ULSA EVO',
+        });
+        vi.mocked(adapter.disconnect).mockImplementationOnce(async () => {
+            if (platform !== 'web')
+                vi.mocked(adapter.connect).mock.calls[0][1]?.();
+        });
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        vi.useFakeTimers();
+        try {
+            await act(async () => {
+                await expect(result.current.verifyInstalledDemo({
+                    version: '1.0.3', revision: 12, commit: 'a'.repeat(40), nodeId: 0,
+                })).rejects.toThrow('バージョンが更新データと一致しません');
+            });
+            expect(adapter.disconnect).toHaveBeenCalledOnce();
+            expect(result.current.connectionState).toBe('disconnected');
+            expect(result.current.connectedDevice).toBeNull();
+            expect(result.current.deviceInfo).toBeNull();
+            expect(result.current.recoveryPending).toBe(false);
+            await act(async () => { await vi.advanceTimersByTimeAsync(31000); });
+            expect(adapter.connect).toHaveBeenCalledOnce();
+        }
+        finally {
+            vi.useRealTimers();
+        }
+    });
+    it.each(['ios', 'web'] as const)('recovers only the lost %s device, waits for data and never replays SD commands', async (platform) => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEPlatformInfo).mockReturnValue({ platform, adapterType: platform === 'ios' ? 'Capacitor' : 'WebBluetooth', isSupported: true });
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' }));
+        vi.useFakeTimers();
+        try {
+            const lost = vi.mocked(adapter.connect).mock.calls[0][1]!;
+            act(() => { lost(); lost(); });
+            expect(result.current.connectionState).toBe('disconnected');
+            await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+            expect(vi.mocked(adapter.connect).mock.calls.map(([id]) => id)).toEqual(['a', 'a']);
+            expect(result.current.dataState).toBe('waiting');
+            expect(result.current.recoveryNotice).toContain('計測');
+            const event = { changedField: 'windSpeed' as const, latestSnapshot: liveSample, receivedAt: Date.now() };
+            const calls = vi.mocked(adapter.startSensorNotifications).mock.calls;
+            const listener = vi.fn();
+            result.current.subscribeTimelineSamples(listener);
+            act(() => calls[0][0](event));
+            expect(listener).not.toHaveBeenCalled();
+            act(() => calls[1][0](event));
+            expect(listener).toHaveBeenCalledWith(expect.any(Object), 'a');
+            expect(result.current.recoveryNotice).toBe('');
+            expect(adapter.setCardLogging).not.toHaveBeenCalled();
+        }
+        finally {
+            vi.useRealTimers();
+        }
+    });
+    it.each(['ios', 'web'] as const)('keeps %s connected on wind timeout, rejects stale notifications and accepts late fresh wind', async (platform) => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEPlatformInfo).mockReturnValue({ platform, adapterType: platform === 'ios' ? 'Capacitor' : 'WebBluetooth', isSupported: true });
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' }));
+        vi.useFakeTimers();
+        try {
+            act(() => vi.mocked(adapter.connect).mock.calls[0][1]!());
+            await act(async () => { await vi.advanceTimersByTimeAsync(31000); });
+            expect(result.current.connectionState).toBe('connected');
+            expect(result.current.recoveryNotice).toContain('風速を受信できません');
+            const calls = vi.mocked(adapter.startSensorNotifications).mock.calls;
+            const listener = vi.fn();
+            result.current.subscribeTimelineSamples(listener);
+            const event = { changedField: 'windSpeed' as const, latestSnapshot: liveSample, receivedAt: Date.now() };
+            act(() => {
+                calls[0][0](event);
+                calls[1][0]({ ...event, changedField: 'temperature' });
+            });
+            expect(result.current.recoveryNotice).toContain('風速を受信できません');
+            expect(listener).not.toHaveBeenCalled();
+            act(() => calls[1][0](event));
+            expect(result.current.recoveryNotice).toBe('');
+            expect(listener).toHaveBeenCalledOnce();
+            expect(adapter.disconnect).not.toHaveBeenCalled();
+            expect(adapter.setCardLogging).not.toHaveBeenCalled();
+        }
+        finally {
+            vi.useRealTimers();
+        }
+    });
+    it.each(['manual', 'off', 'cancel', 'switch', 'fail', 'hidden', 'late'])('respects recovery boundaries: %s', async (mode) => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' }));
+        const lost = vi.mocked(adapter.connect).mock.calls[0][1]!;
+        const error = vi.spyOn(console, 'error').mockImplementation(() => { });
+        const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+        vi.useFakeTimers();
+        try {
+            if (mode === 'manual') {
+                vi.mocked(adapter.disconnect).mockImplementationOnce(async () => lost());
+                await act(async () => result.current.disconnect());
+            }
+            else
+                act(() => lost());
+            if (mode === 'off')
+                vi.mocked(adapter.isEnabled).mockResolvedValue(false);
+            if (mode === 'hidden') {
+                hidden.mockReturnValue(true);
+                act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+            }
+            if (mode === 'cancel')
+                act(() => result.current.cancelRecovery?.());
+            if (mode === 'switch')
+                await act(async () => result.current.connectToDevice({ deviceId: 'b', name: 'EVO' }));
+            if (mode === 'fail')
+                vi.mocked(adapter.connect).mockRejectedValue(new Error('lost'));
+            if (mode === 'late') {
+                let finish!: () => void;
+                vi.mocked(adapter.connect).mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+                await act(async () => { await vi.advanceTimersByTimeAsync(31000); });
+                await act(async () => finish());
+                expect(adapter.disconnect).toHaveBeenCalledOnce();
+                expect(result.current.connectionState).toBe('disconnected');
+            }
+            await act(async () => { await vi.advanceTimersByTimeAsync(35000); });
+            expect(vi.mocked(adapter.connect).mock.calls.map(([id]) => id)).toEqual(mode === 'fail' ? ['a', 'a', 'a', 'a'] : mode === 'switch' ? ['a', 'b'] : mode === 'late' ? ['a', 'a'] : ['a']);
+        }
+        finally {
+            vi.useRealTimers();
+            error.mockRestore();
+            hidden.mockRestore();
+        }
+    });
+    it.each(['resolve', 'reject'])('ignores a late disconnect %s after another device connects', async (outcome) => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        let linkLost!: () => void;
+        vi.mocked(adapter.connect).mockImplementationOnce(async (_, callback) => { void _; linkLost = callback!; });
+        let finish!: () => void;
+        vi.mocked(adapter.disconnect).mockReturnValueOnce(new Promise<void>((resolve, reject) => {
+            finish = () => outcome === 'resolve' ? resolve() : reject(new Error('old disconnect'));
+        }));
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' }));
+        let pending!: Promise<void>;
+        act(() => { pending = result.current.disconnect(); linkLost(); });
+        expect(result.current.connectionState).toBe('disconnected');
+        await act(async () => result.current.connectToDevice({ deviceId: 'b', name: 'EVO' }));
+        await act(async () => { finish(); await pending; });
+        expect(result.current.connectionState).toBe('connected');
+        expect(result.current.connectedDevice?.deviceId).toBe('b');
+        expect(result.current.error).toBeNull();
+    });
+    it.each(['ios', 'web'] as const)('repairs only silent wind speed on %s without reconnecting or replaying SD', async (platform) => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEPlatformInfo).mockReturnValue({ platform, adapterType: platform === 'ios' ? 'Capacitor' : 'WebBluetooth', isSupported: true });
+        vi.mocked(adapter.getConnectionState).mockReturnValue('connected');
+        adapter.repairField = vi.fn(async () => { });
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        vi.useFakeTimers();
+        try {
+            await act(async () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' }));
+            const emit = vi.mocked(adapter.startSensorNotifications).mock.calls[0][0];
+            const send = (changedField: 'windSpeed' | 'windDirection' | 'temperature') => emit({ changedField, latestSnapshot: liveSample, receivedAt: Date.now() });
+            act(() => send('windSpeed'));
+            await act(async () => {
+                for (let i = 0; i < 22; i++) {
+                    send('windDirection');
+                    send('temperature');
+                    await vi.advanceTimersByTimeAsync(1000);
+                }
+            });
+            expect(result.current.linkStatus?.missing).toEqual(['windSpeed']);
+            expect(adapter.repairField).toHaveBeenCalledTimes(2);
+            expect(adapter.repairField).toHaveBeenCalledWith('windSpeed', expect.any(Function));
+            act(() => send('windSpeed'));
+            expect(result.current.linkStatus?.missing).toEqual([]);
+            expect(adapter.disconnect).not.toHaveBeenCalled();
+            expect(adapter.setCardLogging).not.toHaveBeenCalled();
+        }
+        finally {
+            vi.useRealTimers();
+        }
+    });
+    it.each(['web', 'ios'] as const)('expires only silent optional measurements without BLE repairs on %s', async (platform) => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEPlatformInfo).mockReturnValue({
+            platform, adapterType: platform === 'web' ? 'WebBluetooth' : 'Capacitor', isSupported: true,
+        });
+        vi.mocked(adapter.getConnectionState).mockReturnValue('connected');
+        adapter.repairField = vi.fn(async () => { });
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        vi.useFakeTimers();
+        try {
+            await act(async () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' }));
+            const emit = vi.mocked(adapter.startSensorNotifications).mock.calls[0][0];
+            const input = { ...liveSample, soundSpeed: 344.2, headingSpeed: 0 };
+            const send = (changedField: Parameters<typeof emit>[0]['changedField']) => emit({ changedField, latestSnapshot: input, receivedAt: Date.now() });
+            const samples: SensorData[] = [];
+            result.current.subscribeTimelineSamples(sample => samples.push(sample));
+            const display = vi.fn();
+            result.current.subscribeDisplaySamples(display);
+            const tick = async (ms: number) => {
+                await vi.advanceTimersByTimeAsync(ms);
+                send('windDirection');
+                send('temperature');
+                send('windSpeed');
+            };
+            await act(async () => {
+                send('soundSpeed');
+                send('headingSpeed');
+                await tick(0);
+                await tick(3000);
+                await tick(1);
+                send('sensorStatus');
+                await vi.advanceTimersByTimeAsync(20);
+            });
+            expect(samples).toHaveLength(3);
+            expect(samples[1]).toMatchObject({ soundSpeed: 344.2, headingSpeed: 0 });
+            const gap = { soundSpeed: Number.NaN, headingSpeed: Number.NaN };
+            expect(samples[2]).toMatchObject(gap);
+            expect(display.mock.lastCall?.[0].latestSample).toMatchObject(gap);
+            await act(async () => {
+                send('headingSpeed');
+                await tick(1000);
+                await tick(1000);
+                send('soundSpeed');
+                await tick(1001);
+            });
+            expect(samples).toHaveLength(6);
+            expect(samples[3]).toMatchObject({ soundSpeed: Number.NaN, headingSpeed: 0 });
+            expect(samples[5]).toMatchObject({ soundSpeed: 344.2, headingSpeed: Number.NaN });
+            expect(input).toMatchObject({ soundSpeed: 344.2, headingSpeed: 0 });
+            expect(result.current.linkStatus?.missing).toEqual([]);
+            expect(adapter.repairField).not.toHaveBeenCalled();
+            expect(adapter.startSensorNotifications).toHaveBeenCalledOnce();
+            expect(adapter.stopSensorNotifications).not.toHaveBeenCalled();
+            expect(adapter.disconnect).not.toHaveBeenCalled();
+        }
+        finally {
+            vi.useRealTimers();
+        }
+    });
+    it('forgets the last display frame on pause and disconnect while retaining subscribers', async () => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        const connect = () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' });
+        await act(async () => connect());
+        const display = vi.fn();
+        result.current.subscribeDisplaySamples(display);
+        const frames = vi.mocked(adapter.startSensorNotifications).mock.calls;
+        const send = (n: number) => frames[n][0]({
+            changedField: 'windSpeed', latestSnapshot: { ...liveSample, windSpeed: n }, receivedAt: Date.now(),
+        });
+        act(() => send(0));
+        await waitFor(() => expect(display).toHaveBeenCalledOnce());
+        await act(async () => result.current.setSensorNotificationsPaused(true));
+        const afterPause = vi.fn();
+        result.current.subscribeDisplaySamples(afterPause);
+        expect(afterPause).not.toHaveBeenCalled();
+        await act(async () => result.current.setSensorNotificationsPaused(false));
+        act(() => send(1));
+        await waitFor(() => expect(afterPause).toHaveBeenCalledOnce());
+        await act(async () => result.current.disconnect());
+        await act(async () => connect());
+        const afterReconnect = vi.fn();
+        result.current.subscribeDisplaySamples(afterReconnect);
+        expect(afterReconnect).not.toHaveBeenCalled();
+        act(() => send(2));
+        await waitFor(() => expect(display).toHaveBeenCalledTimes(3));
+        expect(afterReconnect).toHaveBeenCalledOnce();
+        expect(afterReconnect.mock.lastCall?.[0].latestSample.windSpeed).toBe(2);
+    });
+    it('does not restart subscriptions when source snapshots are stationary', async () => {
+        const adapter = createAdapter();
+        vi.mocked(adapter.getConnectionState).mockReturnValue('connected');
+        adapter.repairField = vi.fn(async () => { });
+        vi.mocked(adapter.getSampleMetadataStatus).mockResolvedValue({
+            protocolVersion: 1, flags: 1, valid: true, sourceI2c: true, sourceUart: false, stale: false,
+            sequence: 10, esp32TimestampMs: 100, sourceCode: 1, source: 'i2c', remoteStatus: 0, remoteError: 0, localError: 0,
+        });
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        vi.useFakeTimers();
+        try {
+            await act(async () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' }));
+            await act(async () => { await vi.advanceTimersByTimeAsync(16000); });
+            expect(result.current.linkStatus?.action).toContain('計測モード');
+            expect(adapter.repairField).not.toHaveBeenCalled();
+            expect(adapter.disconnect).not.toHaveBeenCalled();
+        }
+        finally {
+            vi.useRealTimers();
+        }
+    });
+    it('recovers failed foreground resume and never restarts an intentional pause', async () => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        vi.useFakeTimers();
+        try {
+            await act(async () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' }));
+            await act(async () => result.current.setSensorNotificationsPaused(true));
+            await act(async () => { await vi.advanceTimersByTimeAsync(11000); });
+            expect(adapter.startSensorNotifications).toHaveBeenCalledOnce();
+            vi.mocked(adapter.startSensorNotifications).mockRejectedValueOnce(new Error('test resume failure'));
+            await act(async () => { await expect(result.current.setSensorNotificationsPaused(false)).rejects.toThrow(); });
+            await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+            expect(adapter.startSensorNotifications).toHaveBeenCalledTimes(3);
+            expect(result.current.error).toBeNull();
+            expect(adapter.disconnect).not.toHaveBeenCalled();
+        }
+        finally {
+            vi.useRealTimers();
+        }
+    });
+    it('keeps measurement live when optional loss information stalls, ignoring its late response', async () => {
+        const adapter = createAdapter();
+        let finish!: (raw: DataView) => void;
+        adapter.readLinkHistory = vi.fn().mockResolvedValueOnce(null)
+            .mockReturnValueOnce(new Promise<DataView>(resolve => { finish = resolve; }));
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        vi.useFakeTimers();
+        try {
+            await act(async () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' }));
+            act(() => vi.mocked(adapter.connect).mock.calls[0][1]!());
+            await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+            act(() => vi.mocked(adapter.startSensorNotifications).mock.calls[1][0]({
+                changedField: 'windSpeed', latestSnapshot: liveSample, receivedAt: Date.now(),
+            }));
+            await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+            expect(result.current.connectionState).toBe('connected');
+            expect(result.current.dataState).toBe('live');
+            expect(result.current.linkStatus?.result).toContain('取得できません');
+            await act(async () => finish(new DataView(new ArrayBuffer(20))));
+            expect(result.current.linkStatus?.result).toContain('取得できません');
+            expect(adapter.disconnect).not.toHaveBeenCalled();
+        }
+        finally {
+            vi.useRealTimers();
+        }
+    });
     it('marks connected data stale after samples stop arriving', async () => {
         const adapter = createAdapter();
         vi.mocked(adapter.startSensorNotifications).mockImplementation(async (callback) => {
@@ -839,7 +1304,6 @@ describe('useBLE', () => {
                 optional: {
                     soundSpeed: false,
                     headingSpeed: false,
-                    windAxisSpeeds: false,
                     sensorStatus: true,
                 },
                 startedCount: 4,
@@ -860,6 +1324,281 @@ describe('useBLE', () => {
             nodeId: 7,
         });
         expect(result.current.dataState).toBe('waiting');
+    });
+    it('retains a scanned NFC routing ID on the connected device for tag-write preflight', async () => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => {
+            await result.current.connectToDevice({
+                deviceId: 'device-a', name: 'ULSA EVO #1', nodeId: 1,
+                routingId: '1234567890ab',
+            });
+        });
+        expect(result.current.connectedDevice?.routingId).toBe('1234567890ab');
+    });
+    it('rejects a deferred card command after the selected connection changes', async () => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' }));
+        const oldCommand = result.current.setCardLogging;
+        await act(async () => result.current.disconnect());
+        await act(async () => result.current.connectToDevice({ deviceId: 'b', name: 'EVO' }));
+        await expect(oldCommand(true)).rejects.toThrow('接続が変わった');
+        expect(adapter.setCardLogging).not.toHaveBeenCalled();
+    });
+    it.each(['ios', 'web'] as const)('keeps the verified NFC serial from the first connected render on %s', async (platform) => {
+        const adapter: IBLEAdapter = { ...createAdapter(), optionalReadScheduling: platform === 'web' ? 'parallel' : 'serial' };
+        vi.mocked(getBLEPlatformInfo).mockReturnValue({
+            platform, adapterType: platform === 'web' ? 'WebBluetooth' : 'Capacitor', isSupported: true,
+        });
+        const routingId = '1234567890ab';
+        const serial = '1234567890AB';
+        vi.mocked(adapter.scanDevices!).mockResolvedValue([{ deviceId: 'a', name: 'EVO', routingId }]);
+        vi.mocked(adapter.scanAndSelect).mockResolvedValue({ deviceId: 'a', name: 'EVO' });
+        let verify!: (value: string) => void;
+        let finishInfo!: (value: DeviceInfo) => void;
+        const dis = vi.mocked(adapter.getProductSerialNumber!).mockReturnValueOnce(new Promise(resolve => { verify = resolve; }));
+        vi.mocked(adapter.getDeviceInfo).mockReturnValue(new Promise(resolve => { finishInfo = resolve; }));
+        vi.mocked(adapter.startSensorNotifications).mockImplementation(async (notify) => {
+            notify({ changedField: 'windSpeed', latestSnapshot: liveSample, receivedAt: Date.now() });
+            return createNotificationResult();
+        });
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const connectedSerials: Array<string | null | undefined> = [];
+        const { result } = renderHook(() => {
+            const ble = useBLE();
+            useLayoutEffect(() => {
+                if (ble.connectionState === 'connected')
+                    connectedSerials.push(ble.deviceInfo?.productSerial);
+            }, [ble.connectionState, ble.deviceInfo]);
+            return ble;
+        });
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        let connecting!: Promise<void>;
+        act(() => { connecting = result.current.connectToRoutingId(routingId); });
+        await waitFor(() => expect(dis).toHaveBeenCalledOnce());
+        expect(result.current.connectionState).toBe('connecting');
+        expect(result.current.deviceInfo).toBeNull();
+        await act(async () => {
+            await result.current.loadShippingReport();
+            await result.current.writeOtaControl('preparePortal');
+            await result.current.writeStm32UpdateControl('preparePortal');
+            await result.current.setLedBrightness(50);
+        });
+        expect(adapter.startSensorNotifications).not.toHaveBeenCalled();
+        expect(adapter.getShippingReport).not.toHaveBeenCalled();
+        expect(adapter.writeOtaControl).not.toHaveBeenCalled();
+        expect(adapter.writeStm32UpdateControl).not.toHaveBeenCalled();
+        expect(adapter.setLedBrightness).not.toHaveBeenCalled();
+        await act(async () => { verify(serial); await connecting; });
+        expect(result.current.connectionState).toBe('connected');
+        expect(result.current.dataState).toBe('live');
+        expect(connectedSerials[0]).toBe(serial);
+        await act(async () => {
+            finishInfo({ firmwareRevision: '1.0.3', softwareRevision: '', manufacturerName: '', modelNumber: '' });
+        });
+        await waitFor(() => expect(result.current.deviceInfo?.firmwareRevision).toBe('1.0.3'));
+        expect(result.current.deviceInfo?.productSerial).toBe(serial);
+        expect(connectedSerials.every(sn => sn === serial)).toBe(true);
+        expect(dis).toHaveBeenCalledOnce();
+    });
+    it.each(['ios', 'web'] as const)('rejects an unverified NFC device and allows an explicit retry on %s', async (platform) => {
+        vi.mocked(getBLEPlatformInfo).mockReturnValue({
+            platform, adapterType: platform === 'web' ? 'WebBluetooth' : 'Capacitor', isSupported: true,
+        });
+        const adapter = createAdapter();
+        const routingId = '1234567890ab';
+        const device = { deviceId: 'a', name: 'EVO', routingId };
+        vi.mocked(adapter.scanDevices!).mockResolvedValue([device]);
+        vi.mocked(adapter.scanAndSelect).mockResolvedValue(device);
+        const dis = vi.mocked(adapter.getProductSerialNumber!);
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        for (const serial of ['1234567890AC', null]) {
+            dis.mockResolvedValueOnce(serial);
+            await act(async () => result.current.connectToRoutingId(routingId));
+            expect(result.current.error).toContain(serial ? '一致しません' : 'SNを確認できない');
+            expect(result.current.connectionState).toBe('disconnected');
+            expect(result.current.connectedDevice).toBeNull();
+            expect(result.current.deviceInfo).toBeNull();
+            expect(result.current.sensorData).toBeNull();
+            expect(adapter.startSensorNotifications).not.toHaveBeenCalled();
+            expect(adapter.getDeviceInfo).not.toHaveBeenCalled();
+        }
+        expect(adapter.disconnect).toHaveBeenCalledTimes(2);
+        dis.mockResolvedValueOnce('1234567890AB');
+        await act(async () => result.current.connectToRoutingId(routingId));
+        expect(result.current.connectionState).toBe('connected');
+        expect(result.current.deviceInfo?.productSerial).toBe('1234567890AB');
+        expect(adapter.startSensorNotifications).toHaveBeenCalledOnce();
+        expect(dis).toHaveBeenCalledTimes(3);
+    });
+    it.each(['ios', 'web', 'cancel', 'missing', 'stalled'] as const)('waits for a rebooting NFC device before accepting samples: %s', async (mode) => {
+        const adapter = createAdapter();
+        const routingId = '1234567890ab';
+        const platform = mode === 'ios' ? 'ios' : 'web';
+        vi.mocked(getBLEPlatformInfo).mockReturnValue({
+            platform, adapterType: platform === 'ios' ? 'Capacitor' : 'WebBluetooth', isSupported: true,
+        });
+        vi.mocked(adapter.scanDevices!).mockResolvedValue([{ deviceId: 'a', name: 'EVO', routingId }]);
+        vi.mocked(adapter.scanAndSelect).mockResolvedValue({ deviceId: "a", name: "EVO" });
+        const serial = vi.mocked(adapter.getProductSerialNumber!).mockResolvedValue('1234567890AB');
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => result.current.connectToRoutingId(routingId));
+        expect(result.current.connectionState).toBe('connected');
+        serial.mockClear();
+        if (mode === 'stalled')
+            serial.mockReturnValue(new Promise(() => { }));
+        else if (mode === 'missing')
+            serial.mockResolvedValue(null);
+        else
+            serial.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+        vi.useFakeTimers();
+        try {
+            act(() => vi.mocked(adapter.connect).mock.calls[0][1]!());
+            await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+            expect(adapter.startSensorNotifications).toHaveBeenCalledOnce();
+            if (mode === 'cancel')
+                act(() => result.current.cancelRecovery?.());
+            await act(async () => { await vi.advanceTimersByTimeAsync(35000); });
+            const success = mode === 'ios' || mode === 'web';
+            expect(result.current.connectionState).toBe(success ? 'connected' : 'disconnected');
+            expect(adapter.startSensorNotifications).toHaveBeenCalledTimes(success ? 2 : 1);
+            if (mode === 'cancel')
+                expect(serial).toHaveBeenCalledOnce();
+            if (mode === 'missing' || mode === 'stalled') {
+                expect(adapter.connect).toHaveBeenCalledTimes(4);
+                expect(adapter.disconnect).toHaveBeenCalledTimes(3);
+            }
+            expect(adapter.setCardLogging).not.toHaveBeenCalled();
+        }
+        finally {
+            vi.useRealTimers();
+        }
+    });
+    it('checks the NFC serial again before subscribing on recovery and stops on mismatch', async () => {
+        const adapter = createAdapter();
+        const routingId = '1234567890ab';
+        vi.mocked(adapter.scanDevices!).mockResolvedValue([{ deviceId: 'a', name: 'EVO', routingId }]);
+        vi.mocked(adapter.getProductSerialNumber!).mockResolvedValue('1234567890AB');
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => result.current.connectToRoutingId(routingId));
+        expect(result.current.connectionState).toBe('connected');
+        vi.mocked(adapter.getProductSerialNumber!).mockResolvedValue('1234567890AC');
+        vi.useFakeTimers();
+        try {
+            act(() => vi.mocked(adapter.connect).mock.calls[0][1]!());
+            await act(async () => { await vi.advanceTimersByTimeAsync(35000); });
+            expect(adapter.scanDevices).toHaveBeenCalledOnce();
+            expect(adapter.connect).toHaveBeenCalledTimes(2);
+            expect(adapter.startSensorNotifications).toHaveBeenCalledOnce();
+            expect(adapter.disconnect).toHaveBeenCalledOnce();
+            expect(result.current.connectionState).toBe('disconnected');
+        }
+        finally {
+            vi.useRealTimers();
+        }
+    });
+    it('disconnects a cancelled NFC route before it can become connected after GATT resolves', async () => {
+        const adapter = createAdapter();
+        const route = '1234567890ab';
+        vi.mocked(adapter.scanDevices!).mockResolvedValue([{
+                deviceId: 'device-a', name: 'ULSA EVO #1', routingId: route,
+            }]);
+        let finishConnect!: () => void;
+        vi.mocked(adapter.connect).mockReturnValue(new Promise<void>((resolve) => { finishConnect = resolve; }));
+        vi.mocked(adapter.getProductSerialNumber!).mockResolvedValue('1234567890AB');
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        let pending!: Promise<void>;
+        act(() => { pending = result.current.connectToRoutingId(route); });
+        await waitFor(() => expect(adapter.connect).toHaveBeenCalledOnce());
+        expect(result.current.connectionState).toBe('connecting');
+        let cancelling!: Promise<void>;
+        act(() => { cancelling = result.current.cancelNfcRouting(); });
+        await act(async () => {
+            finishConnect();
+            await Promise.all([pending, cancelling]);
+        });
+        expect(adapter.disconnect).toHaveBeenCalledOnce();
+        expect(adapter.startSensorNotifications).not.toHaveBeenCalled();
+        expect(result.current.connectedDevice).toBeNull();
+        expect(result.current.connectionState).toBe('disconnected');
+    });
+    it('drops measurement callbacks from a cancelled NFC route while notify startup is pending', async () => {
+        const adapter = createAdapter();
+        const route = '1234567890ab';
+        vi.mocked(adapter.scanDevices!).mockResolvedValue([{
+                deviceId: 'device-a', name: 'ULSA EVO #1', routingId: route,
+            }]);
+        vi.mocked(adapter.getProductSerialNumber!).mockResolvedValue('1234567890AB');
+        let publishSample!: Parameters<IBLEAdapter['startSensorNotifications']>[0];
+        let finishNotifications!: (result: NotificationStartResult) => void;
+        vi.mocked(adapter.startSensorNotifications).mockImplementation((callback) => {
+            publishSample = callback;
+            return new Promise((resolve) => { finishNotifications = resolve; });
+        });
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        let pending!: Promise<void>;
+        act(() => { pending = result.current.connectToRoutingId(route); });
+        await waitFor(() => expect(adapter.startSensorNotifications).toHaveBeenCalledOnce());
+        let cancelling!: Promise<void>;
+        act(() => { cancelling = result.current.cancelNfcRouting(); });
+        act(() => publishSample({ changedField: 'windSpeed', latestSnapshot: liveSample, receivedAt: Date.now() }));
+        expect(result.current.sensorData).toBeNull();
+        await act(async () => {
+            finishNotifications(createNotificationResult());
+            await Promise.all([pending, cancelling]);
+        });
+        expect(adapter.disconnect).toHaveBeenCalledOnce();
+        expect(result.current.connectedDevice).toBeNull();
+        expect(result.current.connectionState).toBe('disconnected');
+    });
+    it('does not treat a failed NFC cancellation disconnect as safe to start another route', async () => {
+        const adapter = createAdapter();
+        const route = '1234567890ab';
+        vi.mocked(adapter.scanDevices!).mockResolvedValue([{
+                deviceId: 'device-a', name: 'ULSA EVO #1', routingId: route,
+            }]);
+        let finishConnect!: () => void;
+        vi.mocked(adapter.connect).mockReturnValue(new Promise<void>((resolve) => { finishConnect = resolve; }));
+        vi.mocked(adapter.disconnect).mockRejectedValue(new Error('disconnect failed'));
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        let pending!: Promise<void>;
+        act(() => { pending = result.current.connectToRoutingId(route); });
+        await waitFor(() => expect(adapter.connect).toHaveBeenCalledOnce());
+        let cancelling!: Promise<void>;
+        act(() => { cancelling = result.current.cancelNfcRouting(); });
+        const cancellationResult = cancelling.then(() => null, (error: unknown) => error);
+        await act(async () => { finishConnect(); await pending; });
+        expect(await cancellationResult).toEqual(expect.objectContaining({
+            message: expect.stringContaining('中断できませんでした'),
+        }));
+        expect(adapter.startSensorNotifications).not.toHaveBeenCalled();
+        expect(result.current.connectedDevice).toBeNull();
+        expect(result.current.connectionState).toBe('uncertain');
+        expect(result.current.error).toContain('切断を再試行');
+        await act(async () => result.current.connectToRoutingId('1234567890ac'));
+        await act(async () => result.current.scanAndConnect());
+        expect(adapter.scanDevices).toHaveBeenCalledOnce();
+        expect(adapter.scanAndSelect).not.toHaveBeenCalled();
+        vi.mocked(adapter.disconnect).mockResolvedValueOnce(undefined);
+        await act(async () => result.current.disconnect());
+        expect(result.current.connectionState).toBe('disconnected');
     });
     it('normalizes sensor samples to fresh receipt-timestamped objects', async () => {
         const adapter = createAdapter();
@@ -1032,6 +1771,27 @@ describe('useBLE', () => {
             standardFieldReceivedAt: { windDirection: 2000, windSpeed: 2001 },
             lastStandardReceivedAt: 2001,
         });
+        const telemetry = { ...liveSample, soundSpeed: 343, headingSpeed: 0 };
+        const send = (changedField: 'windSpeed' | 'temperature' | 'soundSpeed' | 'headingSpeed', receivedAt: number) => emitSensorData?.({ changedField, latestSnapshot: telemetry, receivedAt });
+        act(() => {
+            send('soundSpeed', 2002);
+            send('headingSpeed', 2003);
+            send('temperature', 2004);
+            send('windSpeed', 4902);
+            send('temperature', 4903);
+            send('headingSpeed', 4904);
+            send('windSpeed', 5003);
+        });
+        expect(displayUpdates).toHaveLength(3);
+        expect(displayUpdates[1]).toMatchObject({
+            latestSample: { soundSpeed: 343, headingSpeed: 0, timestamp: 4902 },
+            telemetryReceivedAt: { soundSpeed: 2002, headingSpeed: 2003, temperature: 2004 },
+        });
+        expect(displayUpdates[2]).toMatchObject({
+            latestSample: { soundSpeed: Number.NaN, headingSpeed: 0, timestamp: 5003 },
+            telemetryReceivedAt: { soundSpeed: undefined, headingSpeed: 4904, temperature: 4903 },
+        });
+        expect(adapter.startSensorNotifications).toHaveBeenCalledOnce();
         visibilitySpy.mockRestore();
     });
     it('publishes adapter parse error stats while connected', async () => {
@@ -1351,6 +2111,96 @@ describe('useBLE', () => {
         finally {
             vi.useRealTimers();
         }
+    });
+    it.each(['web', 'ios'] as const)('does not confirm SD STOP from BUSY then READ/OK on %s', async (platform) => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEPlatformInfo).mockReturnValue({
+            platform, adapterType: platform === 'web' ? 'WebBluetooth' : 'Capacitor', isSupported: true,
+        });
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' }));
+        const read = vi.fn()
+            .mockResolvedValueOnce(new DataView(Uint8Array.of(1, 2, 2, 4, 1, 5).buffer))
+            .mockResolvedValue(new DataView(Uint8Array.of(1, 0, 0, 3, 1, 5).buffer));
+        const write = vi.fn().mockResolvedValue(undefined);
+        const web = { readValue: read, writeValue: write } as unknown as BluetoothRemoteGATTCharacteristic;
+        const nativeRead = vi.spyOn(BleClient, 'read').mockImplementation(read);
+        const nativeWrite = vi.spyOn(BleClient, 'write').mockImplementation(write);
+        vi.mocked(adapter.setCardLogging).mockImplementation(enabled => platform === 'web'
+            ? writeWebBleCardLogging(async () => web, enabled)
+            : writeCapacitorBleCardLogging('a', enabled));
+        vi.mocked(adapter.getCardLogControlStatus).mockResolvedValue({
+            ...readyCardLogControlStatus, loggingEnabled: false, flags: 1,
+        });
+        const detail = new DataView(new ArrayBuffer(36));
+        detail.setUint8(0, 2);
+        detail.setUint8(1, 1);
+        detail.setUint8(2, 3);
+        detail.setUint32(6, 600, true);
+        detail.setUint32(20, 599, true);
+        vi.mocked(adapter.getCardLogDetailStatus).mockResolvedValue(parseCardLogDetailStatus(detail));
+        vi.useFakeTimers();
+        try {
+            let failure: unknown;
+            await act(async () => {
+                const pending = result.current.setCardLogging(false).catch(error => { failure = error; });
+                await vi.advanceTimersByTimeAsync(4000);
+                await pending;
+            });
+            expect(write).toHaveBeenCalledOnce();
+            expect(read).toHaveBeenCalledTimes(20);
+            expect(result.current.cardLogControlBusy).toBe(false);
+            expect(result.current.cardLogDetailStatus).toMatchObject({ quiescent: false, syncedLogCount: 599 });
+            expect(failure).toBeInstanceOf(Error);
+            expect(result.current.error).toContain('カードを更新');
+        }
+        finally {
+            vi.useRealTimers();
+            nativeRead.mockRestore();
+            nativeWrite.mockRestore();
+        }
+    });
+    it.each(['web', 'ios'] as const)('does not confirm SD START from a disabled READ/OK on %s', async (platform) => {
+        const adapter = createAdapter();
+        const disabled = { ...readyCardLogControlStatus, loggingEnabled: false, flags: 1 };
+        vi.mocked(getBLEPlatformInfo).mockReturnValue({
+            platform, adapterType: platform === 'web' ? 'WebBluetooth' : 'Capacitor', isSupported: true,
+        });
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        vi.mocked(adapter.setCardLogging).mockResolvedValue(disabled);
+        vi.mocked(adapter.getCardLogControlStatus).mockResolvedValue(disabled);
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' }));
+        await act(async () => {
+            await expect(result.current.setCardLogging(true)).rejects.toThrow('開始');
+        });
+        expect(result.current.cardLogControlStatus?.loggingEnabled).toBe(false);
+        expect(adapter.setCardLogging).toHaveBeenCalledOnce();
+    });
+    it('does not confirm SD STOP after a connection change during the command', async () => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        let complete!: (value: CardLogControlStatus) => void;
+        vi.mocked(adapter.setCardLogging).mockReturnValue(new Promise(resolve => { complete = resolve; }));
+        const { result } = renderHook(() => useBLE());
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        await act(async () => result.current.connectToDevice({ deviceId: 'a', name: 'EVO' }));
+        let pending!: Promise<void>;
+        act(() => { pending = result.current.setCardLogging(false); });
+        await act(async () => result.current.disconnect());
+        await act(async () => result.current.connectToDevice({ deviceId: 'b', name: 'EVO' }));
+        const before = vi.mocked(adapter.getCardStatus).mock.calls.length;
+        await act(async () => {
+            complete({ ...readyCardLogControlStatus, lastOp: 'stop', loggingEnabled: false });
+            await expect(pending).rejects.toThrow('接続が変わった');
+        });
+        expect(adapter.getCardStatus).toHaveBeenCalledTimes(before);
+        expect(adapter.setCardLogging).toHaveBeenCalledOnce();
+        expect(result.current.error).toBeNull();
+        expect(result.current.cardLogControlStatus).toBeNull();
     });
     it('rejects a failed Card operation after refreshing the terminal status', async () => {
         const adapter = createAdapter();
@@ -1829,6 +2679,37 @@ describe('useBLE', () => {
             expect(adapter.getRtcTimezoneStatus).toHaveBeenCalledTimes(1);
         }
         finally {
+            vi.useRealTimers();
+        }
+    });
+    it.each(['web', 'ios'] as const)('polls only diagnostics shown in the %s drawer', async (platform) => {
+        const adapter = createAdapter();
+        vi.mocked(getBLEAdapter).mockReturnValue(adapter);
+        vi.mocked(getBLEPlatformInfo).mockReturnValue({
+            ...getBLEPlatformInfo(), platform, adapterType: platform === 'ios' ? 'Capacitor' : 'WebBluetooth',
+        });
+        const { result, rerender, unmount } = renderHook((page: string) => useBLE({ diagnosticsActive: true, diagnosticPage: page }), { initialProps: 'overview' });
+        await waitFor(() => expect(result.current.isSupported).toBe(true));
+        vi.useFakeTimers();
+        try {
+            await act(async () => { await result.current.connectToDevice({ deviceId: 'device-a', name: 'ULSA EVO #1' }); });
+            expect(result.current.connectionState).toBe('connected');
+            vi.clearAllMocks();
+            await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+            expect(adapter.getCardLogDetailStatus).toHaveBeenCalled();
+            expect(adapter.getCardLogSettingsStatus).not.toHaveBeenCalled();
+            expect(adapter.getSampleMetadataStatus).not.toHaveBeenCalled();
+            expect(adapter.getDeviceHealthStatus).not.toHaveBeenCalled();
+            await act(async () => { rerender('storage'); });
+            expect(adapter.getCardLogSettingsStatus).toHaveBeenCalledOnce();
+            await act(async () => { rerender('time'); });
+            expect(adapter.getDeviceHealthStatus).toHaveBeenCalledOnce();
+            await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+            expect(adapter.getCardLogSettingsStatus).toHaveBeenCalledOnce();
+            expect(adapter.getDeviceHealthStatus).toHaveBeenCalledTimes(2);
+        }
+        finally {
+            unmount();
             vi.useRealTimers();
         }
     });

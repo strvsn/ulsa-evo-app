@@ -59,13 +59,14 @@ export const StatusItem = ({
 export const AdvancedDetails = ({
   title = '詳細',
   children,
-  open = false,
+  open = false, onClose,
 }: {
   title?: string;
   children: ReactNode;
   open?: boolean;
+  onClose?: () => void;
 }) => (
-  <details className="ble-settings-advanced" open={open}>
+  <details className="ble-settings-advanced" open={open} onToggle={e => { if (!e.currentTarget.open) onClose?.(); }}>
     <summary>{title}</summary>
     <div className="ble-settings-advanced-body">{children}</div>
   </details>

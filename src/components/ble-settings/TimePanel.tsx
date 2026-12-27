@@ -13,7 +13,7 @@ import {
   NativeControlButton,
 } from '../controls';
 import { formatReadTime, formatRtcOffset } from './formatters';
-import { InfoGrid, SectionCard, StatusItem, StatusSummary, type StatusTone } from './primitives';
+import { AdvancedDetails, InfoGrid, SectionCard, StatusItem, StatusSummary, type StatusTone } from './primitives';
 
 type TimePanelProps = {
   rtcTimeStatus: RtcTimeStatus;
@@ -41,18 +41,16 @@ const getRtcHealthBadge = (status: DeviceHealthStatus | null): RtcHealthBadge =>
     tone: 'attention', label: 'RTC使用不可・通信エラー',
     message: 'RTCは検出済みですが、現在のI2C読出しに失敗しています。',
   };
-  if (status.protocolVersion >= 2 && status.rtcVoltageLow) return {
-    tone: 'attention', label: 'RTC使用不可・電池なし／電圧低下',
-    message: 'RTCバックアップ電池が未装着、または電圧が低下しています。電池を確認してから時刻と地域を同期してください。',
-  };
-  if (status.protocolVersion >= 2 && !status.rtcTimeValid) return {
-    tone: 'attention',
-    label: status.rtcClockStopped ? 'RTC使用不可・停止中' : 'RTC利用可能・要同期',
-    message: 'RTCの時刻は未確定です。時刻と地域を同期してください。',
-  };
-  if (!status.rtcRunning) return {
+  const hasClockValidity = status.protocolVersion >= 2;
+  if (!status.rtcRunning || (hasClockValidity && status.rtcClockStopped)) return {
     tone: 'attention', label: 'RTC使用不可・停止中',
     message: 'RTCクロックが停止しています。時刻と地域を同期してください。',
+  };
+  if (hasClockValidity && (status.rtcVoltageLow || !status.rtcTimeValid)) return {
+    tone: 'attention', label: 'RTC時刻未確定・要同期',
+    message: status.rtcVoltageLow
+      ? '同期後、主電源を入れ直すと時刻が失われる場合は、CR927の向き・接触・電圧を確認してください。'
+      : null,
   };
   return { tone: 'neutral', label: 'RTC利用可能', message: null };
 };
@@ -85,7 +83,20 @@ export const TimePanel = ({
   onSyncTime,
 }: TimePanelProps) => {
   const rtcHealthBadge = getRtcHealthBadge(deviceHealthStatus);
-  const deviceCandidate = useMemo(() => getDeviceTimezoneCandidate(), []);
+  const [deviceCandidate, setDeviceCandidate] = useState(() => getDeviceTimezoneCandidate());
+  useEffect(() => {
+    const refresh = () => {
+      if (!document.hidden) setDeviceCandidate(getDeviceTimezoneCandidate());
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('pageshow', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('pageshow', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
   const [zoneQuery, setZoneQuery] = useState('');
   const selectionSourceRef = useRef<string | null>(null);
   const operationBusy = rtcTimeStatus.operationBusy
@@ -110,7 +121,7 @@ export const TimePanel = ({
   const unsupported = rtcTimeStatus.supported === false || timezoneCapability === false;
   const controlDisabled = unsupported || !selectedZone;
   const controlDisabledReason = unsupported
-    ? '接続中のfirmwareはRTC地域設定に対応していません'
+    ? '本体の時刻・地域設定を利用できません'
     : 'カタログにある地域を選択してください';
 
   return (
@@ -118,26 +129,32 @@ export const TimePanel = ({
       <div className="rtc-availability-summary">
         <StatusSummary>
           <StatusItem tone={rtcHealthBadge.tone}>{rtcHealthBadge.label}</StatusItem>
-          {unsupported && <StatusItem tone="attention">地域設定非対応</StatusItem>}
+          {unsupported && <StatusItem tone="attention">{timezoneCapability === false ? '地域設定非対応' : '地域設定未確認'}</StatusItem>}
         </StatusSummary>
       </div>
 
       <InfoGrid rows={[
         { label: '本体の地域', value: rtcTimeStatus.zoneName ?? (rtcTimeStatus.zoneConfigured ? `未解決 ID ${rtcTimeStatus.zoneId}` : '未設定') },
-        { label: '現在のUTC差', value: formatUtcOffset(
-          rtcTimeStatus.zoneName ? rtcTimeStatus.totalUtcOffsetMinutes : null
-        ) },
         { label: '本体の現地時刻', value: formatDeviceLocalTime(rtcTimeStatus) },
         { label: 'RTCと端末の差', value: formatRtcOffset(rtcTimeStatus.offsetMs, rtcTimeStatus.offsetAssessment) },
-        { label: 'TZDB', value: rtcTimeStatus.tzdbVersion ?? '-' },
-        { label: '最終取得', value: formatReadTime(rtcTimeStatus.lastReadAt) },
       ]} />
+      <AdvancedDetails title="時刻の詳細">
+        <InfoGrid rows={[
+          { label: '現在のUTC差', value: formatUtcOffset(
+            rtcTimeStatus.zoneName ? rtcTimeStatus.totalUtcOffsetMinutes : null
+          ) },
+          { label: 'TZDB', value: rtcTimeStatus.tzdbVersion ?? '-' },
+          { label: '最終取得', value: formatReadTime(rtcTimeStatus.lastReadAt) },
+        ]} />
+      </AdvancedDetails>
 
-      {unsupported && (
-        <p className="ble-settings-note">通常計測は継続できます。時刻・地域設定には対応firmwareへの更新が必要です。旧RTC値の自動移行は行いません。</p>
-      )}
-      {rtcTimeStatus.readError && <p className="ble-settings-note">{rtcTimeStatus.readError}</p>}
-      {rtcHealthBadge.message && <p className="ble-settings-note">{rtcHealthBadge.message}</p>}
+      {unsupported && <p className={rtcTimeStatus.readError ? "ble-settings-note" : "ble-settings-message warning"}>
+        {timezoneCapability === false
+          ? '時刻・地域設定を使うには、対応するESP32ファームウェアが必要です。'
+          : '時刻・地域設定の対応状況を確認できません。'}通常計測は継続できます。
+      </p>}
+      {rtcTimeStatus.readError && <p className="ble-settings-message danger" role="alert">{rtcTimeStatus.readError}</p>}
+      {rtcHealthBadge.message && <p className="ble-settings-message warning">{rtcHealthBadge.message}</p>}
 
       <div className="rtc-timezone-controls">
         <div className="rtc-timezone-candidate">
@@ -146,7 +163,11 @@ export const TimePanel = ({
           <IonicControlButton
             fill="outline"
             controlSize="C36"
-            onClick={() => deviceCandidate && setZoneQuery(deviceCandidate.name)}
+            onClick={() => {
+              const candidate = getDeviceTimezoneCandidate();
+              setDeviceCandidate(candidate);
+              if (candidate) setZoneQuery(candidate.name);
+            }}
             operationalState={getControlOperationalState({
               busy: operationBusy,
               disabled: unsupported || !deviceCandidate,

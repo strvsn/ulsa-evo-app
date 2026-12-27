@@ -38,7 +38,17 @@ const drawerProps = scenario === 'disconnected'
   ? disconnectedUnsupportedDrawerProps
   : drawerLayoutFixtureProps;
 
-createRoot(container).render(<BLESettingsDrawer {...drawerProps} themeIsLight={lightTheme}
+const noop = () => undefined;
+createRoot(container).render(<BLESettingsDrawer {...drawerProps}
+  nfc={{
+    routingId: null, available: ionicMode === 'ios', busy: false, message: null,
+    writeEligibilityWarning: null, routeError: null, writeReady: false,
+    productSerial: null, advertisementStatus: scenario === 'connected' ? 'unavailable' : 'disconnected',
+    writeUrl: null, preview: null, inspection: null, connectionState: drawerProps.connectionState,
+    isBleSupported: drawerProps.isSupported, platformInfo: drawerProps.platformInfo,
+    onOpenBle: noop, onRead: noop, onInspect: noop, onConnect: noop,
+    onDismissRoute: noop, onPrepareWrite: noop, onConfirmWrite: noop,
+  }} themeIsLight={lightTheme}
   firmwareInfoBusy={firmwareRefresh === 'busy'}
   firmwareInfoError={firmwareRefresh === 'error' ? 'ESP32のバージョンを取得できませんでした。BLE接続を確認し、もう一度お試しください。' : null} />);
 document.documentElement.dataset.drawerLayoutHarness = 'ready';

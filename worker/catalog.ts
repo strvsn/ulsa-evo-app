@@ -34,6 +34,8 @@ export interface Stm32CatalogEntry {
   assetName: string;
   target: 'ULSA_EVO_STM32_F411';
   version: string;
+  /** Verified by the private package policy before catalog publication. */
+  firmwareRevision: number;
   releaseTag: string;
   buildProfile: 'field';
   rdpPolicy: 'preserve';
@@ -196,6 +198,14 @@ export const parseStm32Catalog = (value: unknown): FirmwareCatalog<Stm32CatalogE
     if (!STM32_RELEASE_TAG_PATTERN.test(releaseTag)) {
       throw new CatalogError(`${prefix}.releaseTag is not canonical`);
     }
+    const tagIdentity = /^stm32-fw-v(\d+\.\d+\.\d+)-r([1-9]\d*)$/.exec(tag);
+    const releaseIdentity = /^stm32-(\d+\.\d+\.\d+)-field\.([1-9]\d*)$/.exec(releaseTag);
+    const firmwareRevision = Number(tagIdentity?.[2]);
+    if (!tagIdentity || !releaseIdentity || tagIdentity[1] !== version ||
+        releaseIdentity[1] !== version || tagIdentity[2] !== releaseIdentity[2] ||
+        !Number.isSafeInteger(firmwareRevision) || firmwareRevision < 1) {
+      throw new CatalogError(`${prefix} version and firmware revision identities disagree`);
+    }
     if (assetName !== `ULSA_EVO_STM32_F411-${version}-${releaseTag}-field-preserve.ulsa-stm32pkg`) {
       throw new CatalogError(`${prefix}.assetName is not canonical`);
     }
@@ -215,6 +225,7 @@ export const parseStm32Catalog = (value: unknown): FirmwareCatalog<Stm32CatalogE
       assetName,
       target: 'ULSA_EVO_STM32_F411',
       version,
+      firmwareRevision,
       releaseTag,
       buildProfile: 'field',
       rdpPolicy: 'preserve',

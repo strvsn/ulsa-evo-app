@@ -1,3 +1,4 @@
+import { releaseEndpoint } from './releaseEndpoint';
 import { STM32_UPDATE_CONTRACT_VERSION } from './stm32FirmwareVersion';
 import type { FirmwareReleaseNotes } from './firmwareReleaseCatalog';
 
@@ -9,6 +10,7 @@ export interface Stm32FirmwareReleaseOption {
   assetName: string;
   target: string;
   version: string;
+  firmwareRevision?: number;
   releaseTag: string;
   buildProfile: 'debug' | 'field' | 'production';
   rdpPolicy: 'none' | 'preserve' | 'enable_rdp1';
@@ -32,6 +34,7 @@ interface Stm32FirmwareProxyRelease {
   assetName: string;
   target: string;
   version: string;
+  firmwareRevision?: number;
   releaseTag: string;
   buildProfile: 'debug' | 'field' | 'production';
   rdpPolicy: 'none' | 'preserve' | 'enable_rdp1';
@@ -58,15 +61,9 @@ interface Stm32FirmwareDownloadTokenResponse {
   expiresInSeconds: number;
 }
 
-const DEFAULT_RELEASES_API_URL = '/api/stm32-firmware/releases';
 const DEFAULT_DOWNLOAD_TOKEN_API_URL = '/api/stm32-firmware/download-token';
 const STM32_PACKAGE_EXTENSION = '.ulsa-stm32pkg';
 const STM32_FIRMWARE_CLIENT_CONTRACT = STM32_UPDATE_CONTRACT_VERSION;
-
-const getReleasesApiUrl = (): string => {
-  const overrideUrl = import.meta.env.VITE_STM32_FIRMWARE_RELEASES_URL;
-  return overrideUrl || DEFAULT_RELEASES_API_URL;
-};
 
 const buildStm32FirmwareApiHeaders = (accept: string): Record<string, string> => ({
   Accept: accept,
@@ -111,6 +108,7 @@ const normalizeProxyReleases = (
     assetName: release.assetName,
     target: release.target,
     version: release.version,
+    firmwareRevision: release.firmwareRevision,
     releaseTag: release.releaseTag,
     buildProfile: release.buildProfile,
     rdpPolicy: release.rdpPolicy,
@@ -129,7 +127,7 @@ const normalizeProxyReleases = (
 export const fetchStm32FirmwareReleases = async (
   signal?: AbortSignal
 ): Promise<Stm32FirmwareReleaseOption[]> => {
-  const releasesApiUrl = getReleasesApiUrl();
+  const releasesApiUrl = releaseEndpoint('stm32');
   const response = await fetch(releasesApiUrl, {
     cache: 'no-store',
     headers: buildStm32FirmwareApiHeaders('application/json'),
@@ -151,6 +149,10 @@ export const downloadStm32FirmwarePackage = async (
   release: Stm32FirmwareReleaseOption,
   signal?: AbortSignal,
 ): Promise<File> => {
+  if (!Number.isSafeInteger(release.size) || release.size <= 0 ||
+      typeof release.packageSha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(release.packageSha256)) {
+    throw new Error('更新データの配布情報を確認できません。');
+  }
   // Worker field names are legacy API names. Both values are random per-download
   // correlation IDs, never a Node ID, BLE peripheral UUID, or hardware identity.
   const deviceId = createEphemeralDownloadId('client');
@@ -197,6 +199,11 @@ export const downloadStm32FirmwarePackage = async (
   }
 
   const data = await response.arrayBuffer();
+  if (data.byteLength !== release.size) throw new Error('更新データのサイズが一致しません。');
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  if (sha256 !== release.packageSha256.toLowerCase()) throw new Error('更新データの内容が配布情報と一致しません。');
+  signal?.throwIfAborted();
   const fileName = release.assetName.endsWith(STM32_PACKAGE_EXTENSION)
     ? release.assetName
     : `${release.target}-${release.version}${STM32_PACKAGE_EXTENSION}`;

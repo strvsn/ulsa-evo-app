@@ -27,17 +27,9 @@ const RESULT_BY_CODE = new Map<number, CardLogSettingsResult>([
   [0x0a, 'invalidValue'],
 ]);
 
-const writeUint32LE = (payload: Uint8Array, offset: number, value: number): void => {
-  const normalized = Math.trunc(value) >>> 0;
-  payload[offset] = normalized & 0xff;
-  payload[offset + 1] = (normalized >>> 8) & 0xff;
-  payload[offset + 2] = (normalized >>> 16) & 0xff;
-  payload[offset + 3] = (normalized >>> 24) & 0xff;
-};
-
 export const buildCardLogSettingsRequest = (request: CardLogSettingsWriteRequest): Uint8Array => {
   const opCode = CARD_LOG_SETTINGS_OP_CODES[request.op];
-  if (opCode === undefined) {
+  if (typeof opCode !== 'number') {
     throw new Error(`未対応のカードログ設定操作です: ${request.op}`);
   }
 
@@ -46,20 +38,21 @@ export const buildCardLogSettingsRequest = (request: CardLogSettingsWriteRequest
   }
 
   if (request.op === 'setAutoStart') {
+    if (typeof request.autoStartEnabled !== 'boolean') {
+      throw new Error('カードログ自動開始の設定が不正です');
+    }
     return new Uint8Array([opCode, request.autoStartEnabled ? 1 : 0]);
   }
 
-  if (!Number.isFinite(request.intervalMs)) {
-    throw new Error('カードログ周期が指定されていません');
-  }
-  const intervalMs = Math.trunc(request.intervalMs);
-  if (intervalMs < 0) {
-    throw new Error('カードログ周期が不正です');
+  // Absolute wire limits. Firmware additionally checks the current STM32 period.
+  const { intervalMs } = request;
+  if (!Number.isInteger(intervalMs) || intervalMs < 20 || intervalMs > 600_000) {
+    throw new Error('カードログ周期は20〜600000ミリ秒の整数で指定してください');
   }
 
   const payload = new Uint8Array(5);
   payload[0] = opCode;
-  writeUint32LE(payload, 1, intervalMs);
+  new DataView(payload.buffer).setUint32(1, intervalMs, true);
   return payload;
 };
 

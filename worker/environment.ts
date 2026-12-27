@@ -4,5 +4,6 @@
 export type RuntimeEnv = Env & {
   // Pages supplies this implicit binding; it is not emitted by wrangler types.
   readonly ASSETS: Fetcher;
+  readonly ANDROID_PUBLIC_RELEASE?: string;
   readonly STM32_DOWNLOAD_TOKEN_SECRET: string;
 };

@@ -3,6 +3,7 @@ import { CapacitorBleDeviceIdentify } from './capacitorBleDeviceIdentify';
 import {
   CAPACITOR_BLE_SCAN_DURATION_MS,
   CAPACITOR_BLE_SCAN_START_TIMEOUT_MS,
+  CAPACITOR_NFC_DUPLICATE_CHECK_MS,
   CapacitorBleScanner,
 } from './capacitorBleScanner';
 
@@ -76,6 +77,43 @@ describe('CapacitorBleScanner ownership and native stop barrier', () => {
     expect(bleClient.stopLEScan).toHaveBeenCalledTimes(2);
     callback(result('late'));
     expect(found).toHaveBeenCalledTimes(2);
+  });
+
+  it('shortens only a matched NFC scan after allowing another matching device to appear', async () => {
+    const scanner = new CapacitorBleScanner();
+    const found: string[] = [];
+    let finished = false;
+    const scan = scanner.scan(['181a'], (device) => {
+      found.push(device.device?.deviceId ?? 'unknown');
+      return device.device?.deviceId.startsWith('match');
+    }, CAPACITOR_NFC_DUPLICATE_CHECK_MS).then(() => { finished = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    callback(result('other'));
+    await vi.advanceTimersByTimeAsync(300);
+    callback(result('match-a'));
+    await vi.advanceTimersByTimeAsync(CAPACITOR_NFC_DUPLICATE_CHECK_MS - 1);
+    callback(result('match-b'));
+    expect(finished).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await scan;
+    expect(found).toEqual(['other', 'match-a', 'match-b']);
+    expect(bleClient.stopLEScan).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('extends the duplicate-check window when an NFC match arrives near the normal scan deadline', async () => {
+    const scanner = new CapacitorBleScanner();
+    let finished = false;
+    const scan = scanner.scan(['181a'], (device) => device.device?.deviceId === 'match',
+      CAPACITOR_NFC_DUPLICATE_CHECK_MS).then(() => { finished = true; });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(CAPACITOR_BLE_SCAN_DURATION_MS - 1);
+    callback(result('match'));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(finished).toBe(false);
+    await vi.advanceTimersByTimeAsync(CAPACITOR_NFC_DUPLICATE_CHECK_MS - 1);
+    await scan;
+    expect(finished).toBe(true);
   });
 
   it('reserves cancellation before initial cleanup and prevents late startup', async () => {

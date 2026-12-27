@@ -1,3 +1,4 @@
+import { watchShell, type ShellState } from '../../services/offlineShell';
 import { useEffect, useState } from 'react';
 import { BookOpen, ExternalLink, Info, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { PRODUCT_INFORMATION, type ProductInformation, type PublicPageConfiguration, } from '../../config/appInformation';
@@ -5,9 +6,11 @@ import { getRuntimeAppInfo, type RuntimeAppInfo, } from '../../services/nativeAp
 import { requestInitialFirmwareOnboarding } from '../../services/initialFirmwareOnboardingPreference';
 import { IonicControlButton } from '../controls';
 import { InfoGrid, SectionCard } from './primitives';
+import { AppUpdateNotice } from '../AppUpdateNotice';
 type InfoPanelProps = {
     productInformation?: ProductInformation;
     loadRuntimeInfo?: () => Promise<RuntimeAppInfo>;
+    deferUpdates?: boolean;
 };
 const configurationMessage = (page: PublicPageConfiguration, label: string, envKey: string): string | null => {
     void envKey;
@@ -34,7 +37,9 @@ const PublicPageAction = ({ page, label, envKey, }: {
       </IonicControlButton>
     </div>);
 };
-export const InfoPanel = ({ productInformation = PRODUCT_INFORMATION, loadRuntimeInfo = getRuntimeAppInfo, }: InfoPanelProps) => {
+export const InfoPanel = ({ productInformation = PRODUCT_INFORMATION, loadRuntimeInfo = getRuntimeAppInfo, deferUpdates = false, }: InfoPanelProps) => {
+    const [shell, setShell] = useState<ShellState>();
+    useEffect(() => watchShell(setShell), []);
     const [runtimeInfo, setRuntimeInfo] = useState<RuntimeAppInfo | null>(null);
     useEffect(() => {
         let disposed = false;
@@ -51,9 +56,11 @@ export const InfoPanel = ({ productInformation = PRODUCT_INFORMATION, loadRuntim
         <InfoGrid rows={[
             { label: 'アプリ名', value: runtimeInfo?.name || productInformation.appName },
             { label: 'アプリバージョン（iOS / Web共通）', value: runtimeInfo?.version || '取得中' },
+            ...(shell ? [{ label: 'オフライン起動', value: shell }] : []),
             ...([]),
             ...([])
         ]}/>
+        <AppUpdateNotice runtimeInfo={runtimeInfo} showStatus defer={deferUpdates}/>
         {false}
         <div className="app-information-actions">
           <IonicControlButton controlSize="M44" controlVariant="secondary" fill="outline" className="app-information-button" onClick={requestInitialFirmwareOnboarding}>

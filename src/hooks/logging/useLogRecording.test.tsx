@@ -9,6 +9,7 @@ const browserLogMocks = vi.hoisted(() => ({
         initialize: ReturnType<typeof vi.fn>;
         start: ReturnType<typeof vi.fn>;
         stop: ReturnType<typeof vi.fn>;
+        checkpoint: ReturnType<typeof vi.fn>;
         appendSample: ReturnType<typeof vi.fn>;
         prepareExport: ReturnType<typeof vi.fn>;
         refreshStorage: ReturnType<typeof vi.fn>;
@@ -104,6 +105,8 @@ vi.mock('../../services/browserLog', () => {
             });
             return this.status;
         });
+        checkpoint = vi.fn(async () => this.status);
+        interrupt = vi.fn(async () => this.status);
         stop = vi.fn(async () => {
             this.status = {
                 ...this.status,
@@ -174,8 +177,6 @@ vi.mock('../../services/browserLog', () => {
 const sample: SensorData = {
     windDirection: 123,
     windSpeed: 1.23,
-    windSpeedA: null,
-    windSpeedB: null,
     temperature: 24.5,
     soundSpeed: 344.1,
     headingSpeed: 0.12,
@@ -212,6 +213,37 @@ describe('useLogRecording', () => {
         timelineListeners.clear();
         window.localStorage.removeItem(LOG_RECORDING_MODE_STORAGE_KEY);
         window.localStorage.removeItem(BROWSER_LOG_INTERVAL_STORAGE_KEY);
+    });
+    it('keeps every USB frame with its real arrival time and restores the BLE preferences on close', async () => {
+        let emit!: (data: SensorData, source: string) => void;
+        const subscribe = (listener: typeof emit) => { emit = listener; return () => undefined; };
+        const setCardLoggingOnDevice = vi.fn(async () => undefined);
+        window.localStorage.setItem(LOG_RECORDING_MODE_STORAGE_KEY, 'card');
+        const { result, rerender } = renderHook((connected: boolean) => useLogRecording(createOptions({
+            usbRate: connected ? 50 : undefined, deviceId: connected ? 'usb:1' : undefined,
+            connectionState: connected ? 'connected' : 'disconnected',
+            cardAvailable: false, cardLogButtonDisabled: true,
+            subscribeTimelineSamples: subscribe, setCardLoggingOnDevice,
+        })), { initialProps: true });
+        expect(result.current.logRecordingMode).toBe('browser');
+        expect(result.current.canChangeLogRecordingMode).toBe(false);
+        await act(async () => {
+            result.current.toggleLogRecording();
+            for (let index = 0; index < 50; index++) {
+                emit({ ...sample, timestamp: sample.timestamp + index * 20,
+                    usb: { receivedAt: sample.timestamp + 1000, interrupted: index === 20 } }, 'usb:1');
+            }
+            emit(sample, 'other');
+        });
+        const writer = browserLogMocks.instances.at(-1)!;
+        expect(writer.start).toHaveBeenCalledWith(undefined, 20, 'usb');
+        expect(writer.appendSample).toHaveBeenCalledTimes(50);
+        expect(writer.appendSample.mock.calls[0][0].receivedAt).toBe(sample.timestamp + 1000);
+        expect(setCardLoggingOnDevice).not.toHaveBeenCalled();
+        await act(async () => rerender(false));
+        expect(writer.stop).toHaveBeenCalledOnce();
+        expect(result.current.logRecordingMode).toBe('card');
+        expect(window.localStorage.getItem(LOG_RECORDING_MODE_STORAGE_KEY)).toBe('card');
     });
     it('does not touch IndexedDB logging for live samples while app logging is inactive', async () => {
         renderHook((options: ReturnType<typeof createOptions>) => useLogRecording(options), { initialProps: createOptions() });
@@ -383,6 +415,51 @@ describe('useLogRecording', () => {
         });
         expect(browserLogMocks.instances.at(-1)?.appendSample).toHaveBeenCalledTimes(1);
     });
+    it('waits for card status before a dual start without blocking local-only recording', async () => {
+        const options = createOptions({ cardUnknown: true });
+        const { result } = renderHook(() => useLogRecording(options));
+        act(() => result.current.setLogRecordingMode('dual'));
+        expect(result.current.logButtonDisabled).toBe(true);
+        act(() => result.current.toggleLogRecording());
+        expect(options.setCardLoggingOnDevice).not.toHaveBeenCalled();
+        expect(browserLogMocks.instances.at(-1)?.start).not.toHaveBeenCalled();
+        act(() => result.current.setLogRecordingMode('browser'));
+        await act(async () => result.current.toggleLogRecording());
+        expect(result.current.browserLogStatus.active).toBe(true);
+    });
+    it('saves a same-turn append on pagehide without waiting for a status publish', async () => {
+        const { result } = renderHook(() => useLogRecording(createOptions()));
+        act(() => result.current.setLogRecordingMode('browser'));
+        await act(async () => result.current.toggleLogRecording());
+        const writer = browserLogMocks.instances.at(-1)!;
+        await act(async () => {
+            emitTimelineSample(sample);
+            window.dispatchEvent(new Event('pagehide'));
+            window.dispatchEvent(new Event('pagehide'));
+        });
+        expect(writer.checkpoint).toHaveBeenCalledOnce();
+        expect(writer.appendSample).toHaveBeenCalledBefore(writer.checkpoint);
+    });
+    it('retains ordered samples while storage starts', async () => {
+        const { result } = renderHook((options: ReturnType<typeof createOptions>) => useLogRecording(options), { initialProps: createOptions() });
+        act(() => {
+            result.current.setLogRecordingMode('browser');
+        });
+        const writer = browserLogMocks.instances.at(-1)!;
+        const start = writer.start.getMockImplementation()!;
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        writer.start.mockImplementationOnce(async () => { await gate; return start(); });
+        act(() => {
+            result.current.toggleLogRecording();
+            emitTimelineSample(sample);
+            emitTimelineSample({ ...sample, timestamp: sample.timestamp + 100 });
+        });
+        expect(writer.appendSample).not.toHaveBeenCalled();
+        await act(async () => { release(); });
+        await waitFor(() => expect(writer.appendSample).toHaveBeenCalledTimes(2));
+        expect(writer.appendSample.mock.calls.map(([row]) => row.receivedAt)).toEqual([sample.timestamp, sample.timestamp + 100]);
+    });
     it('writes exactly one browser CSV row for each of ten timeline samples', async () => {
         const { result } = renderHook((options: ReturnType<typeof createOptions>) => useLogRecording(options), { initialProps: createOptions() });
         act(() => {
@@ -402,19 +479,164 @@ describe('useLogRecording', () => {
             }
         });
         await waitFor(() => expect(browserLogMocks.instances.at(-1)?.appendSample).toHaveBeenCalledTimes(10));
-        expect(browserLogMocks.instances.at(-1)?.appendSample).toHaveBeenCalledTimes(10);
+        expect(browserLogMocks.instances.at(-1)?.appendSample.mock.calls.map(([input]) => input.receivedAt))
+            .toEqual(Array.from({ length: 10 }, (_, index) => {
+            void _;
+            return sample.timestamp + (index + 1) * 100;
+        }));
     });
-    it('keeps the default cadence near 10 Hz when notifications arrive slightly early', async () => {
+    const tenHz = { protocolVersion: 1, windNotifications: true, maxMeasurementNotifyHz: 10 };
+    it('keeps every received wind sample at the advertised limit, even in a delayed batch', async () => {
+        const { result } = renderHook(() => useLogRecording(createOptions({ capabilitiesStatus: tenHz })));
+        act(() => result.current.setLogRecordingMode('browser'));
+        act(() => result.current.toggleLogRecording());
+        await waitFor(() => expect(result.current.browserLogStatus.active).toBe(true));
+        const offsets = [0, 117, 238, 330, 578, 578, 627, 767, 1800];
+        await act(async () => {
+            offsets.forEach((ms, index) => emitTimelineSample({
+                ...sample, timestamp: sample.timestamp + ms, windDirection: index, windSpeed: 0.05,
+            }));
+        });
+        const writes = browserLogMocks.instances.at(-1)?.appendSample.mock.calls;
+        expect(writes?.map(([input]) => [input.receivedAt - sample.timestamp, input.sample.windDirection]))
+            .toEqual(offsets.map((ms, index) => [ms, index]));
+    });
+    it.each([
+        [tenHz, 200], [null, 100], [{ ...tenHz, protocolVersion: 2 }, 100],
+        [{ ...tenHz, windNotifications: false }, 100], [{ ...tenHz, maxMeasurementNotifyHz: 0 }, 100],
+        [{ ...tenHz, maxMeasurementNotifyHz: 20 }, 100]
+    ] as const)('preserves interval filtering for %o at %i ms', async (capabilitiesStatus, intervalMs) => {
+        const { result } = renderHook(() => useLogRecording(createOptions({ capabilitiesStatus })));
+        act(() => result.current.setLogRecordingMode('browser'));
+        act(() => { expect(result.current.setBrowserLogIntervalMs(intervalMs)).toBe(true); });
+        act(() => result.current.toggleLogRecording());
+        await waitFor(() => expect(result.current.browserLogStatus.active).toBe(true));
+        await act(async () => {
+            for (const offset of [0, 0, 50, 100, 150, 200]) {
+                emitTimelineSample({ ...sample, timestamp: sample.timestamp + offset });
+            }
+        });
+        expect(browserLogMocks.instances.at(-1)?.appendSample.mock.calls.map(([row]) => row.receivedAt - sample.timestamp))
+            .toEqual(intervalMs === 100 ? [0, 100, 200] : [0, 200]);
+    });
+    it('uses the current connection limit and resumes filtering from the last real sample', async () => {
+        type Props = {
+            limit: typeof tenHz | null;
+        };
+        const { result, rerender } = renderHook(({ limit }: Props) => useLogRecording(createOptions({ capabilitiesStatus: limit })), { initialProps: { limit: null } as Props });
+        act(() => result.current.setLogRecordingMode('browser'));
+        act(() => result.current.toggleLogRecording());
+        await waitFor(() => expect(result.current.browserLogStatus.active).toBe(true));
+        const emit = (offset: number) => emitTimelineSample({ ...sample, timestamp: sample.timestamp + offset });
+        await act(async () => { emit(0); emit(5); });
+        rerender({ limit: tenHz });
+        await act(async () => { emit(206); emit(206); });
+        rerender({ limit: null });
+        await act(async () => { emit(207); emit(306); });
+        expect(browserLogMocks.instances.at(-1)?.appendSample.mock.calls.map(([row]) => row.receivedAt - sample.timestamp))
+            .toEqual([0, 206, 206, 306]);
+    });
+    it('keeps Android 16 receipt jitter from discarding real 10 Hz samples', async () => {
+        const { result } = renderHook(() => useLogRecording(createOptions()));
+        act(() => result.current.setLogRecordingMode('browser'));
+        act(() => result.current.toggleLogRecording());
+        await waitFor(() => expect(result.current.browserLogStatus.active).toBe(true));
+        const offsets = [0, 113, 206, 292, 420, 500, 588, 710, 803, 897, 1009, 1100, 1189, 1308, 1400];
+        await act(async () => {
+            offsets.forEach((ms, index) => emitTimelineSample({
+                ...sample, timestamp: sample.timestamp + ms, windSpeed: index,
+            }));
+        });
+        const writes = browserLogMocks.instances.at(-1)?.appendSample.mock.calls;
+        expect(writes?.map(([input]) => [input.receivedAt, input.sample.windSpeed]))
+            .toEqual(offsets.map((ms, index) => [sample.timestamp + ms, index]));
+    });
+    it('does not duplicate a burst, backfill a gap or suppress the first sample after a clock rollback', async () => {
+        const { result } = renderHook(() => useLogRecording(createOptions()));
+        act(() => result.current.setLogRecordingMode('browser'));
+        act(() => result.current.toggleLogRecording());
+        await waitFor(() => expect(result.current.browserLogStatus.active).toBe(true));
+        await act(async () => {
+            for (const offset of [0, 0, 12, 99, 201, 299, 401, 975, 976, -500, -402]) {
+                emitTimelineSample({ ...sample, timestamp: sample.timestamp + offset });
+            }
+        });
+        expect(browserLogMocks.instances.at(-1)?.appendSample.mock.calls.map(([row]) => row.receivedAt - sample.timestamp))
+            .toEqual([0, 99, 201, 299, 401, 975, -500, -402]);
+    });
+    it('keeps exact 50 ms midpoints on the earlier tick when recording a 20 Hz stream', async () => {
+        const { result } = renderHook(() => useLogRecording(createOptions()));
+        act(() => result.current.setLogRecordingMode('browser'));
+        act(() => result.current.toggleLogRecording());
+        await waitFor(() => expect(result.current.browserLogStatus.active).toBe(true));
+        await act(async () => {
+            for (let i = 0; i < 20; i++)
+                emitTimelineSample({ ...sample, timestamp: sample.timestamp + i * 50 });
+        });
+        expect(browserLogMocks.instances.at(-1)?.appendSample.mock.calls.map(([row]) => row.receivedAt - sample.timestamp))
+            .toEqual(Array.from({ length: 10 }, (_, i) => {
+            void _;
+            return i * 100;
+        }));
+    });
+    it.each([[10, 10], [20, 19]])('keeps the default cadence near 10 Hz over %i early notifications', async (count, rows) => {
         const { result } = renderHook(() => useLogRecording(createOptions()));
         act(() => result.current.setLogRecordingMode('browser'));
         act(() => result.current.toggleLogRecording());
         await waitFor(() => expect(result.current.browserLogStatus.active).toBe(true));
         act(() => {
-            for (let index = 0; index < 10; index += 1) {
+            for (let index = 0; index < count; index += 1) {
                 emitTimelineSample({ ...sample, timestamp: sample.timestamp + index * 95 });
             }
         });
-        await waitFor(() => expect(browserLogMocks.instances.at(-1)?.appendSample).toHaveBeenCalledTimes(9));
+        await waitFor(() => expect(browserLogMocks.instances.at(-1)?.appendSample).toHaveBeenCalledTimes(rows));
+    });
+    it('resumes only the original source and excludes even early notifications from another unit', async () => {
+        const options = (deviceId?: string) => createOptions({
+            deviceId, connectionState: deviceId ? 'connected' : 'disconnected',
+        });
+        const { result, rerender } = renderHook(useLogRecording, { initialProps: options('a') });
+        act(() => result.current.setLogRecordingMode('browser'));
+        act(() => result.current.toggleLogRecording());
+        await waitFor(() => expect(result.current.browserLogStatus.active).toBe(true));
+        const send = (source: string, offset: number) => timelineListeners.forEach((listener: (data: SensorData, id?: string) => void) => listener({ ...sample, timestamp: sample.timestamp + offset }, source));
+        await act(async () => send('a', 0));
+        rerender(options());
+        const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        try {
+            expect(result.current.confirmSelection('a')).toBe(true);
+            expect(ask).not.toHaveBeenCalled();
+            expect(result.current.confirmSelection('b')).toBe(false);
+            expect(result.current.confirmSelection()).toBe(false);
+            expect(result.current.browserLogStatus.active).toBe(true);
+        }
+        finally {
+            ask.mockRestore();
+        }
+        rerender(options('a'));
+        await act(async () => send('a', 60000));
+        rerender(options());
+        await act(async () => send('b', 90000));
+        rerender(options('b'));
+        await waitFor(() => expect(result.current.browserLogStatus.active).toBe(false));
+        expect(browserLogMocks.instances.at(-1)?.appendSample).toHaveBeenCalledTimes(2);
+        expect(browserLogMocks.instances.at(-1)?.stop).toHaveBeenCalledOnce();
+    });
+    it('applies a valid destination and cadence for the session when storage is blocked', async () => {
+        const options = createOptions();
+        const { result } = renderHook(() => useLogRecording(options));
+        const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+        try {
+            await act(async () => {
+                expect(result.current.setBrowserLogIntervalMs(10000)).toBe(true);
+                result.current.setLogRecordingMode('dual');
+            });
+            expect(result.current.browserLogIntervalMs).toBe(10000);
+            expect(result.current.logRecordingMode).toBe('dual');
+        }
+        finally {
+            storage.mockRestore();
+        }
     });
     it('stores only the latest received sample when the independent App interval elapses', async () => {
         const { result } = renderHook((options: ReturnType<typeof createOptions>) => useLogRecording(options), { initialProps: createOptions() });
@@ -462,10 +684,28 @@ describe('useLogRecording', () => {
         });
         await waitFor(() => {
             expect(result.current.browserLogStatus.active).toBe(false);
-            expect(result.current.browserLogStatus.error).toBe('Card start failed');
+            expect(result.current.recordingNotice).toContain('Card start failed');
+            expect(result.current.browserLogStatus.error).toBeNull();
         });
         expect(browserLogMocks.instances.at(-1)?.start).toHaveBeenCalledTimes(1);
         expect(browserLogMocks.instances.at(-1)?.stop).toHaveBeenCalledTimes(1);
+    });
+    it('reports unconfirmed Card stop on the dashboard without blaming app storage', async () => {
+        const message = 'カードログの停止を確認できません。「カードを更新」で再確認してください。';
+        const setCardLoggingOnDevice = vi.fn(async () => undefined).mockRejectedValueOnce(new Error(message));
+        const { result } = renderHook(() => useLogRecording(createOptions({
+            cardLoggingActive: true, setCardLoggingOnDevice,
+        })));
+        act(() => result.current.toggleLogRecording());
+        await waitFor(() => expect(result.current.recordingNotice).toContain(message));
+        expect(result.current.browserLogStatus.error).toBeNull();
+        expect(result.current.recordingHasError).toBe(true);
+        expect(result.current.recordingDestinations[1].state).not.toBe('error');
+        expect(setCardLoggingOnDevice).toHaveBeenCalledOnce();
+        act(() => result.current.toggleLogRecording());
+        await waitFor(() => expect(result.current.recordingNotice).toBe(''));
+        expect(result.current.recordingHasError).toBe(false);
+        expect(setCardLoggingOnDevice).toHaveBeenCalledTimes(2);
     });
     it('allows browser log finalization after the Card side of dual logging has failed', async () => {
         const setCardLoggingOnDevice = vi.fn(async () => undefined);
@@ -683,7 +923,7 @@ describe('useLogRecording', () => {
         await waitFor(() => expect(result.current.browserLogNextExportBatch?.batchIndex).toBe(1));
         writer.prepareExport.mockRejectedValueOnce(new Error('temporary export failure'));
         act(() => result.current.prepareNextBrowserLogExport());
-        await waitFor(() => expect(result.current.browserLogExportError).toBe('temporary export failure'));
+        await waitFor(() => expect(result.current.browserLogExportError).toContain('ZIPを作成できませんでした'));
         expect(result.current.browserLogNextExportBatch?.batchIndex).toBe(1);
         act(() => result.current.refreshBrowserLogs());
         expect(writer.refreshStorage).not.toHaveBeenCalled();
@@ -715,7 +955,7 @@ describe('useLogRecording', () => {
         await waitFor(() => expect(result.current.browserLogStatus.storedSessionCount).toBe(1));
         browserLogMocks.instances.at(-1)?.deleteSession.mockRejectedValueOnce(new Error('delete failed'));
         act(() => result.current.deleteBrowserLogSession('session-1'));
-        await waitFor(() => expect(result.current.browserLogMaintenanceError).toBe('delete failed'));
+        await waitFor(() => expect(result.current.browserLogMaintenanceError).toContain('削除の完了を確認できませんでした'));
         expect(result.current.browserLogMaintenanceOperation).toBeNull();
         expect(result.current.browserLogStatus.storedSessionCount).toBe(1);
     });

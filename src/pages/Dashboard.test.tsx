@@ -42,6 +42,7 @@ interface SwiperMockProps {
         firstSlideMessage?: string;
         lastSlideMessage?: string;
     };
+    speed?: number;
     autoHeight?: boolean;
     dir?: string;
     initialSlide?: number;
@@ -61,6 +62,10 @@ interface SwiperMockProps {
 }
 type MockSettingsDrawerBridgeProps = {
     isOpen: boolean;
+    initialCategory?: string;
+    nfc?: {
+        onOpenBle: () => void;
+    };
     entryMode?: string;
     isModalActive?: boolean;
     interactionProgress?: number;
@@ -78,6 +83,7 @@ type MockSettingsDrawerBridgeProps = {
     onThemeChange: (themeIndex: number) => void;
 };
 type MockBLEModalProps = {
+    connectionDetails?: import('react').ReactNode;
     isOpen: boolean;
     onDismiss: () => void;
     onScanAndConnect: () => void;
@@ -111,6 +117,7 @@ const dashboardMocks = vi.hoisted(() => {
         onMaxChange: (gauge: unknown, value: number) => void;
     }> = [];
     const windRoseGaugeSlideProps: Array<{
+        drawingPaused?: boolean;
         isActive?: boolean;
         dataState?: string;
         temperature?: number | null;
@@ -187,6 +194,10 @@ vi.mock('swiper/modules', () => ({
 vi.mock('../hooks/useBLE', () => ({
     useBLE: dashboardMocks.useBLE,
 }));
+vi.mock('./dashboard/DashboardUpdateNotices', () => ({
+    DashboardUpdateNotices: () => null,
+}));
+vi.mock('../hooks/useFirmwareUpdateNotices', () => ({ useConnectedFirmwareNotices: () => null }));
 vi.mock('../hooks/useSensorData', () => ({
     useSensorData: dashboardMocks.useSensorData,
 }));
@@ -276,7 +287,7 @@ vi.mock('../components/InitialFirmwareSetupEntry', () => ({
 vi.mock('../components/BLEModal', () => ({
     default: (props: MockBLEModalProps) => {
         dashboardMocks.bleModalProps.push(props);
-        return props.isOpen ? (<div data-testid="ble-modal" data-continuous-scan={String(Boolean(props.isContinuousNativeScanActive))}/>) : null;
+        return props.isOpen ? (<div data-testid="ble-modal" data-continuous-scan={String(Boolean(props.isContinuousNativeScanActive))}>{props.connectionDetails}</div>) : null;
     },
 }));
 vi.mock('../components/BLESettingsDrawerBridge', () => ({
@@ -407,8 +418,6 @@ const dispatchPointerMouseEvent = (element: Element, type: 'pointerdown' | 'poin
 };
 const stableBufferRefs = {
     windSpeedBufferRef: { current: null },
-    windSpeedABufferRef: { current: null },
-    windSpeedBBufferRef: { current: null },
     windDirectionBufferRef: { current: null },
     temperatureBufferRef: { current: null },
     soundSpeedBufferRef: { current: null },
@@ -507,6 +516,9 @@ const createBLEState = (overrides = {}) => ({
     cardStatus: null,
     cardStatusLastReadAt: null,
     sensorData: null,
+    shippingReportState: { status: 'idle', report: null, message: null },
+    loadShippingReport: vi.fn(async () => undefined),
+    connectToRoutingId: vi.fn(async () => undefined),
     sensorFieldReceivedAt: {},
     setCardLogging: dashboardMocks.setCardLogging,
     resetDevice: vi.fn(),
@@ -693,6 +705,21 @@ describe('Dashboard render performance wiring', () => {
         expect(swiper.slideTo).toHaveBeenLastCalledWith(0);
         expect(swiper.slidePrev).not.toHaveBeenCalled();
     });
+    it('updates slide speed when reduced motion changes', () => {
+        const query = Object.assign(new EventTarget(), { matches: true });
+        vi.stubGlobal('matchMedia', () => query);
+        try {
+            const { unmount } = render(<Dashboard />);
+            expect(dashboardMocks.swiperProps.at(-1)?.speed).toBe(0);
+            query.matches = false;
+            act(() => { query.dispatchEvent(new Event('change')); });
+            expect(dashboardMocks.swiperProps.at(-1)?.speed).toBe(300);
+            unmount();
+        }
+        finally {
+            vi.unstubAllGlobals();
+        }
+    });
     it('configures the dashboard carousel for keyboard and Japanese screen-reader navigation', () => {
         render(<Dashboard />);
         const swiper = dashboardMocks.swiperProps.at(-1);
@@ -726,6 +753,18 @@ describe('Dashboard render performance wiring', () => {
         expect(screen.queryByTestId('memory-monitor')).not.toBeInTheDocument();
         expect(status.compareDocumentPosition(swiper) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
+    it('renders with the default theme when storage access itself is denied', () => {
+        const getter = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+            throw new DOMException('Storage denied', 'SecurityError');
+        });
+        try {
+            render(<Dashboard />);
+            expect(screen.getByTestId('ion-content')).toHaveClass('light-theme');
+        }
+        finally {
+            getter.mockRestore();
+        }
+    });
     it('persists a settings theme choice and applies the light surface immediately', async () => {
         render(<Dashboard />);
         expect(screen.getByTestId('ion-content')).toHaveClass('light-theme');
@@ -751,6 +790,48 @@ describe('Dashboard render performance wiring', () => {
         expect(window.localStorage.getItem('ulsa-evo-theme-index')).toBeNull();
         expect(screen.getByTestId('ion-content')).toHaveClass('light-theme');
         expect(dashboardMocks.settingsDrawerBridgeProps.at(-1)?.currentThemeIndex).toBe(7);
+    });
+    it('returns to the NFC tab after cancelling BLE selection from tag creation', async () => {
+        render(<Dashboard />);
+        fireEvent.click(screen.getByRole('button', { name: '設定メニューを開く' }));
+        expect(await screen.findByTestId('settings-drawer')).toBeInTheDocument();
+        act(() => dashboardMocks.settingsDrawerBridgeProps.at(-1)?.nfc?.onOpenBle());
+        expect(screen.queryByTestId('settings-drawer')).not.toBeInTheDocument();
+        expect(await screen.findByTestId('ble-modal')).toBeInTheDocument();
+        act(() => dashboardMocks.bleModalProps.at(-1)?.onDismiss());
+        expect(await screen.findByTestId('settings-drawer')).toBeInTheDocument();
+        expect(dashboardMocks.settingsDrawerBridgeProps.at(-1)?.initialCategory).toBe('nfc');
+    });
+    it('keeps communication details inside the connection panel', async () => {
+        dashboardMocks.useBLE.mockReturnValue(createBLEState({
+            connectionState: 'connected', dataState: 'live', connectedDevice: { deviceId: 'a', name: 'EVO' },
+            linkStatus: { missing: ['windSpeed'], action: '', result: '',
+                history: [{ kind: 'stale', at: 1000, message: '風速の更新なし', detail: '' }] },
+        }));
+        render(<Dashboard />);
+        expect(screen.queryByText('風速のデータが届いていません。')).toBeNull();
+        expect(screen.queryByText('通信の詳細')).toBeNull();
+        expect(screen.getByTestId('status-card').nextElementSibling).toBe(screen.getByTestId('log-recording-card'));
+        fireEvent.click(screen.getByTestId('status-card'));
+        const modal = await screen.findByTestId('ble-modal');
+        expect(modal).toHaveTextContent('風速のデータが届いていません。');
+        expect(modal).toHaveTextContent('通信の詳細');
+    });
+    it('returns to the NFC tab when BLE selection connects', async () => {
+        const { rerender } = render(<Dashboard />);
+        fireEvent.click(screen.getByRole('button', { name: '設定メニューを開く' }));
+        expect(await screen.findByTestId('settings-drawer')).toBeInTheDocument();
+        act(() => dashboardMocks.settingsDrawerBridgeProps.at(-1)?.nfc?.onOpenBle());
+        expect(await screen.findByTestId('ble-modal')).toBeInTheDocument();
+        dashboardMocks.useBLE.mockReturnValue(createBLEState({
+            connectionState: 'connected',
+            connectedDevice: { deviceId: 'device-a', name: 'ULSA EVO #1' },
+            dataState: 'waiting',
+        }));
+        rerender(<Dashboard />);
+        expect(screen.queryByTestId('ble-modal')).not.toBeInTheDocument();
+        expect(await screen.findByTestId('settings-drawer')).toBeInTheDocument();
+        expect(dashboardMocks.settingsDrawerBridgeProps.at(-1)?.initialCategory).toBe('nfc');
     });
     it('does not force iOS safe-area variables to zero inline', () => {
         render(<Dashboard />);
@@ -979,6 +1060,48 @@ describe('Dashboard render performance wiring', () => {
         expect(flippedSwiperProps?.initialSlide).toBe(1);
         expect(flippedSwiperProps?.touchRatio).toBe(-1);
     });
+    it('clears the second gauge on disconnect and waits for fresh data on reconnect', () => {
+        const live = createBLEState({ connectionState: 'connected', dataState: 'live' });
+        dashboardMocks.useBLE.mockReturnValue(live);
+        const view = render(<Dashboard />);
+        act(() => dashboardMocks.swiperProps.at(-1)?.onSlideChange?.(createMockSwiper(1)));
+        const gauge = () => dashboardMocks.gaugeSlideProps.at(-1);
+        expect(gauge()).toMatchObject({ isActive: true, hasLiveData: true });
+        for (const next of [createBLEState(), { ...live, dataState: 'waiting' }, { ...live, dataState: 'stale' }]) {
+            dashboardMocks.useBLE.mockReturnValue(next);
+            view.rerender(<Dashboard />);
+            expect(gauge()).toMatchObject({ isActive: true, hasLiveData: false });
+        }
+        dashboardMocks.useBLE.mockReturnValue(live);
+        view.rerender(<Dashboard />);
+        expect(gauge()).toMatchObject({ isActive: true, hasLiveData: true });
+    });
+    it('uses the existing device status only for the iOS PiP notice, including status-only changes', () => {
+        const live = createBLEState({ connectionState: 'connected', dataState: 'live', platformInfo: { platform: 'ios' } });
+        dashboardMocks.useBLE.mockReturnValue(live);
+        const view = render(<Dashboard />);
+        const notice = () => dashboardMocks.windRoseGaugeSlideProps.at(-1);
+        expect(notice()).toHaveProperty('measurementNotice', undefined);
+        const invalid = { sensorStatus: 0, statusProtocolVersion: 3, activeCause: 1, statusFlags: 0x80 };
+        for (const [sensorData, expected] of [
+            [invalid, '計測無効\n上限風速'],
+            [{ ...invalid, activeCause: 2, sensorStatus: 1, statusFlags: 0xc0 }, '低温警告'],
+            [{ ...invalid, statusProtocolVersion: 2, activeCause: 2 }, '計測無効\n低温警告'],
+            [{ ...invalid, statusProtocolVersion: 1 }, undefined],
+            [{ ...invalid, activeCause: 0, statusFlags: 0 }, 'データ待ち'],
+            [{ ...invalid, activeCause: 0, statusFlags: 0, serviceStatus: 0x10 }, '計測無効\n再起動が必要'],
+            [{ ...invalid, activeCause: 0, statusFlags: 0xc0, sensorStatus: 1 }, undefined]
+        ] as const) {
+            dashboardMocks.useBLE.mockReturnValue({ ...live, sensorData });
+            view.rerender(<Dashboard />);
+            expect(notice()).toHaveProperty('measurementNotice', expected);
+        }
+        for (const platform of ['web', 'android']) {
+            dashboardMocks.useBLE.mockReturnValue({ ...live, platformInfo: { platform }, sensorData: invalid });
+            view.rerender(<Dashboard />);
+            expect(notice()).toHaveProperty('measurementNotice', undefined);
+        }
+    });
     it('forwards PiP data state and restores the radial gauge slide', () => {
         const staleWindSampleAt = Date.now() - 3001;
         dashboardMocks.useBLE.mockReturnValue(createBLEState({
@@ -1107,6 +1230,47 @@ describe('Dashboard render performance wiring', () => {
         expect(screen.queryByTestId('ble-modal')).not.toBeInTheDocument();
         expect(dashboardMocks.bleModalProps.at(-1)?.isOpen).toBe(false);
     });
+    it('emits numeric diagnostics only, throttles stable data and reports recovery transitions', () => {
+        const postMessage = vi.fn();
+        vi.stubGlobal('webkit', { messageHandlers: { evoDebug: { postMessage } } });
+        try {
+            const { rerender } = render(<Dashboard />);
+            const first = postMessage.mock.calls.length;
+            expect(first).toBe(1);
+            dashboardMocks.useBLE.mockReturnValue(createBLEState({ lastSensorDataAt: Date.now() }));
+            rerender(<Dashboard />);
+            expect(postMessage).toHaveBeenCalledTimes(first);
+            dashboardMocks.useBLE.mockReturnValue(createBLEState({ recoveryAttempt: 2 }));
+            rerender(<Dashboard />);
+            const values = postMessage.mock.calls.at(-1)?.[0];
+            expect(values).toHaveLength(9);
+            expect(values.every(Number.isInteger)).toBe(true);
+            expect(values[2]).toBe(2);
+        }
+        finally {
+            vi.unstubAllGlobals();
+        }
+    });
+    it.each([false, true])('uses the last confirmed card activity on disconnect (%s)', (loggingEnabled) => {
+        dashboardMocks.useBLE.mockReturnValue(createBLEState({
+            connectionState: 'connected', cardLogDetailStatus: { loggingEnabled, quiescent: !loggingEnabled },
+        }));
+        const { rerender } = render(<Dashboard />);
+        dashboardMocks.useBLE.mockReturnValue(createBLEState({ connectionState: 'disconnected' }));
+        rerender(<Dashboard />);
+        expect(Boolean(screen.queryByText('未確認'))).toBe(loggingEnabled);
+    });
+    it('only shows card reconnection guidance after a real connection', () => {
+        const { rerender } = render(<Dashboard />);
+        expect(screen.queryByText('未確認')).toBeNull();
+        expect(screen.queryByText(/BLEデバイスを接続すると/)).toBeNull();
+        dashboardMocks.useBLE.mockReturnValue(createBLEState({ connectionState: 'connected' }));
+        rerender(<Dashboard />);
+        dashboardMocks.useBLE.mockReturnValue(createBLEState({ connectionState: 'disconnected' }));
+        rerender(<Dashboard />);
+        expect(screen.getByTestId('log-recording-destination-card')).toHaveTextContent('未確認');
+        expect(screen.queryByText(/カードの記録状況/)).toBeNull();
+    });
     it('keeps the カードログ button disabled until BLE カードログging is available', () => {
         const { rerender } = render(<Dashboard />);
         expect(screen.getByRole('button', {
@@ -1125,6 +1289,8 @@ describe('Dashboard render performance wiring', () => {
         }));
         rerender(<Dashboard />);
         const noCardButton = screen.getByRole('button', { name: 'カードが検出されていません' });
+        expect(screen.getByTestId('log-recording-destination-card')).toHaveTextContent('カードなし');
+        expect(screen.queryByText('カードが検出されていません')).toBeNull();
         expect(noCardButton).toBeDisabled();
         fireEvent.click(noCardButton);
         expect(dashboardMocks.setCardLogging).not.toHaveBeenCalled();
@@ -1152,6 +1318,57 @@ describe('Dashboard render performance wiring', () => {
         expect(startButton).toBeEnabled();
         expect(screen.getByTestId('log-recording-destination-browser')).toHaveClass('is-ready');
         expect(screen.getByTestId('log-recording-destination-card')).toHaveClass('is-disabled');
+    });
+    it.each(['card', 'dual', 'browser'])('gates only card starts on the card worker state (%s)', mode => {
+        window.localStorage.setItem(LOG_RECORDING_MODE_STORAGE_KEY, mode);
+        const show = (quiescent: boolean) => dashboardMocks.useBLE.mockReturnValue(createBLEState({
+            connectionState: 'connected',
+            cardLogControlSupported: true,
+            cardLogControlStatus: readyCardLogControlStatus,
+            cardLogDetailStatus: {
+                cardAvailable: true, loggingEnabled: false, recordingRequested: false,
+                quiescent, fileOpen: !quiescent,
+            },
+        }));
+        show(false);
+        const { rerender } = render(<Dashboard />);
+        const action = screen.getByTestId('log-recording-action');
+        expect(screen.getByTestId('log-recording-destination-card')).toHaveTextContent('処理中');
+        if (mode === 'browser') {
+            expect(action).toBeEnabled();
+            expect(action).toHaveAccessibleName('アプリログ記録を開始');
+        }
+        else {
+            expect(action).toBeDisabled();
+            fireEvent.click(action);
+            expect(dashboardMocks.setCardLogging).not.toHaveBeenCalled();
+        }
+        show(true);
+        rerender(<Dashboard />);
+        expect(screen.getByTestId('log-recording-action')).toBeEnabled();
+    });
+    it.each([
+        { inputPaused: true, recovering: false, notice: '計測待機' },
+        { inputPaused: false, recovering: true, notice: '復旧中' }
+    ])('allows STOP for a requested card worker state ($notice)', async ({ inputPaused, recovering, notice }) => {
+        dashboardMocks.useBLE.mockReturnValue(createBLEState({
+            connectionState: 'connected', cardLogControlSupported: true,
+            cardLogControlStatus: readyCardLogControlStatus,
+            deviceModeStatus: { mode: inputPaused ? 'uartBridge' : 'i2cMeasure' },
+            cardLogDetailStatus: {
+                loggingEnabled: false, recordingRequested: true, quiescent: false, inputPaused, recovering,
+                cardAvailable: !recovering, errorStop: recovering, stopReasonCode: recovering ? 3 : 0,
+            },
+        }));
+        render(<Dashboard />);
+        const card = screen.getByTestId('log-recording-destination-card');
+        expect(card).toHaveTextContent(notice);
+        expect(card).not.toHaveClass('is-recording');
+        const action = screen.getByTestId('log-recording-action');
+        expect(action).toHaveAccessibleName('ログ記録を停止');
+        expect(action).toBeEnabled();
+        await act(async () => { fireEvent.click(action); });
+        expect(dashboardMocks.setCardLogging.mock.calls).toEqual([[false]]);
     });
     it('starts カードログging from the dashboard button when an Card card is ready', async () => {
         dashboardMocks.useBLE.mockReturnValue(createBLEState({
@@ -1185,7 +1402,7 @@ describe('Dashboard render performance wiring', () => {
             name: 'カードログを開始するには本体をI2C計測モードに戻してください',
         })).toBeDisabled();
         expect(screen.getByTestId('log-recording-destination-detail-card'))
-            .toHaveTextContent('I2C計測へ戻す');
+            .toHaveTextContent('計測に戻す');
     });
     it('keeps the Card stop button enabled when the card has failed during recording', async () => {
         dashboardMocks.useBLE.mockReturnValue(createBLEState({
@@ -1286,6 +1503,10 @@ describe('Dashboard render performance wiring', () => {
         expect(screen.getByTestId('settings-drawer')).toHaveAttribute('data-modal-active', 'true');
         expect(shell).toHaveAttribute('aria-hidden', 'true');
         expect(shell).toHaveAttribute('inert');
+        expect(dashboardMocks.windRoseGaugeSlideProps.at(-1)?.drawingPaused).toBe(true);
+        expect(dashboardMocks.useSensorData).toHaveBeenLastCalledWith(expect.objectContaining({ reactiveValues: false }));
+        act(() => dashboardMocks.windRoseGaugeSlideProps.at(-1)?.onPipActivityChange?.(true));
+        expect(dashboardMocks.useSensorData).toHaveBeenLastCalledWith(expect.objectContaining({ reactiveValues: true }));
         expect(dashboardMocks.settingsDrawerBridgeProps.at(-1)?.entryMode).toBe('settled');
     });
     it('tracks the real settings drawer with the finger before release', async () => {

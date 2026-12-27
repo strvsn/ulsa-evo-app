@@ -1,11 +1,29 @@
+import { normalizeBleUserMessage } from '../../utils/normalizeBleUserMessage';
+import { unavailableBrowserHelp } from '../../services/ble/platformDetector';
+
+/** Preserve the browser's permission error name before reducing an exception to text. */
+export const installedDemoVerificationError = (error: unknown, web = true): string => {
+  if (error instanceof Error || error instanceof DOMException) {
+    if (web && (error.name === 'SecurityError' || error.name === 'NotAllowedError')) {
+      return 'BLEへのアクセスが許可されていません。ブラウザのサイト設定を確認してください。変更できない場合は管理者にご確認ください。';
+    }
+    if (web && (error.name === 'NotFoundError' || error.message.includes('Demo候補が選択されませんでした'))) {
+      return '本体が選択されていません。もう一度、更新した本体を選んでください。';
+    }
+    return normalizeBleUserMessage(error.message) || 'DemoのBLE起動を確認できませんでした';
+  }
+  return 'DemoのBLE起動を確認できませんでした';
+};
+
 /** User-facing explanations; raw protocol diagnostics belong in engineering logs. */
-export const firmwareUpdateError = (message: string | null): string | null => {
+export const firmwareUpdateError = (rawMessage: string | null): string | null => {
+  const message = normalizeBleUserMessage(rawMessage);
   if (!message) return null;
   if (/revision_rollback|古い.*revision|revision.*古い/.test(message)) {
     return 'この本体より古い更新は使用できません。新しいバージョンを選んでください。';
   }
   if (/Initialの更新は|Local Network Access対応Chromium/i.test(message)) {
-    return 'この端末では更新できません。iPhoneアプリか対応するパソコンのブラウザを使用してください。';
+    return unavailableBrowserHelp(true);
   }
   if (/許可時間|authorizationExpired/i.test(message)) {
     return '本体ボタンの受付時間が終了しました。更新準備からやり直してください。';

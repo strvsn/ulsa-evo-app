@@ -169,7 +169,7 @@ const readyLedWindReactiveStatus: LEDWindReactiveStatus = {
     theme: 'tide',
 };
 const createOtaControlStatus = (overrides: Partial<OtaControlStatus> = {}): OtaControlStatus => ({
-    protocolVersion: 1,
+    protocolVersion: 2,
     lastOpCode: 0,
     lastOp: 'read',
     resultCode: 0,
@@ -191,10 +191,29 @@ const createOtaControlStatus = (overrides: Partial<OtaControlStatus> = {}): OtaC
     nodeId: 0,
     ...overrides,
 });
-const mockFirmwareReleaseFetch = ({ statusReachable = true, statusBody, }: {
+const demoApplication = () => {
+    const bytes = new Uint8Array(512);
+    const view = new DataView(bytes.buffer);
+    const encoder = new TextEncoder();
+    bytes.set([0xe9, 5]);
+    view.setUint16(12, 5, true);
+    view.setUint32(32, 0xabcd5432, true);
+    const offset = 64;
+    bytes.set(encoder.encode('ULSAE32V'), offset);
+    bytes.set([1, 1], offset + 8);
+    view.setUint32(offset + 12, 0x7e010000, true);
+    view.setUint32(offset + 16, 1, true);
+    bytes.set(encoder.encode('a'.repeat(40)), offset + 20);
+    bytes.set(encoder.encode('1.0.0'), offset + 61);
+    bytes.set(encoder.encode('b'.repeat(64)), offset + 73);
+    return bytes;
+};
+const mockFirmwareReleaseFetch = ({ badDemo = false, statusReachable = true, statusBody, }: {
+    badDemo?: boolean;
     statusReachable?: boolean;
     statusBody?: Record<string, unknown>;
 } = {}) => {
+    const firmware = badDemo ? new Uint8Array([1, 2, 3, 4]) : demoApplication();
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.includes('/stm32/status?')) {
@@ -250,7 +269,7 @@ const mockFirmwareReleaseFetch = ({ statusReachable = true, statusBody, }: {
         if (url.includes('firmware.bin')) {
             return {
                 ok: true,
-                arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
+                arrayBuffer: async () => firmware.slice().buffer,
             };
         }
         if (url.includes('/api/stm32-firmware/download-token')) {
@@ -299,10 +318,12 @@ const mockFirmwareReleaseFetch = ({ statusReachable = true, statusBody, }: {
             json: async () => ({
                 releases: [{
                         id: 'esp32-fw-test',
-                        tagName: 'esp32-fw-test',
+                        tagName: 'esp32-fw-v1.0.0-r1',
+                        assetName: 'ulsa-evo-esp32-demo-firmware.bin',
                         title: 'ESP32 FW test',
                         publishedAt: '2026-07-07T00:00:00Z',
-                        size: 1024,
+                        size: firmware.byteLength,
+                        firmwareSha256: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', firmware)), byte => byte.toString(16).padStart(2, '0')).join(''),
                         downloadUrl: 'https://example.invalid/firmware.bin',
                         latest: true,
                     }],
@@ -369,7 +390,6 @@ const createDrawerProps = (overrides: Partial<ComponentProps<typeof BLESettingsD
     onRefreshOtaControlStatus: async () => undefined,
     onWriteOtaControl: async () => null,
     onRefreshCardStatus: noop,
-    onRefreshCardLogDetailStatus: noop,
     onRefreshCardLogSettingsStatus: noop,
     onWriteCardLogSettings: noop,
     onBrowserLogIntervalMsChange: () => true,
@@ -406,14 +426,19 @@ describe('BLESettingsDrawer', () => {
         await act(async () => {
             screen.getByRole('button', { name: /計測設定/ }).click();
         });
-        expect(screen.getByText('Node ID')).toBeInTheDocument();
+        expect(screen.getByText('本体の識別番号（Node ID）')).toBeInTheDocument();
         expect(screen.getByText('設定可')).toBeInTheDocument();
     });
-    it('keeps the seven product categories in the requested order', () => {
+    it('opens directly on the NFC category when requested from the Dashboard notice', () => {
+        render(<BLESettingsDrawer {...createDrawerProps({ initialCategory: 'nfc' })}/>);
+        expect(screen.getByText('NFCを準備しています。')).toBeInTheDocument();
+        expect(screen.queryByText('接続概要')).not.toBeInTheDocument();
+    });
+    it('adds the report category while preserving the existing product category order', () => {
         render(<BLESettingsDrawer {...createDrawerProps()}/>);
         const navigation = screen.getByRole('navigation', { name: '設定カテゴリ' });
         expect(Array.from(navigation.querySelectorAll('button > span'), (element) => element.textContent))
-            .toEqual(['概要', 'FW更新', 'カード/ログ', '時刻', '計測設定', '表示', '情報']);
+            .toEqual(['概要', 'NFC', 'FW更新', '出荷成績書', 'カード/ログ', '時刻', '計測設定', '表示', '情報']);
     });
     it('moves firmware identity and its refresh action into FW update', async () => {
         const onRefreshStm32FirmwareVersion = vi.fn();
@@ -495,7 +520,25 @@ describe('BLESettingsDrawer', () => {
         expect(screen.getByRole('button', { name: /計測設定/ })).toHaveAttribute('aria-current', 'page');
         expect(detail).toHaveAttribute('aria-labelledby', 'ble-settings-detail-title');
     });
-    it('writes each LED slider notch immediately, including recovery from off', async () => {
+    it('does not write brightness when a late device read updates an open slider', async () => {
+        const onSetLedBrightness = vi.fn();
+        const props = createDrawerProps({ ledBrightnessStatus: null, ledBrightnessSupported: true, onSetLedBrightness });
+        const { rerender } = render(<BLESettingsDrawer {...props}/>);
+        await act(async () => {
+            screen.getByRole('button', { name: /計測設定/ }).click();
+        });
+        rerender(<BLESettingsDrawer {...props} ledBrightnessStatus={{ brightness: 16 }}/>);
+        const slider = screen.getByTestId('led-brightness-slider');
+        for (const value of [0, 1, 3]) {
+            fireEvent(slider, new CustomEvent('ionInput', { detail: { value }, bubbles: true }));
+        }
+        expect(onSetLedBrightness).not.toHaveBeenCalled();
+        expect(slider).toHaveAttribute('aria-valuetext', 'レベル 1 / 7');
+        rerender(<BLESettingsDrawer {...props} ledBrightnessStatus={{ brightness: 16 }} ledBrightnessBusy/>);
+        fireEvent(slider, new CustomEvent('ionChange', { detail: { value: 3 }, bubbles: true }));
+        expect(onSetLedBrightness).not.toHaveBeenCalled();
+    });
+    it('writes each confirmed LED setting once, including recovery from off', async () => {
         const onSetLedBrightness = vi.fn();
         const { rerender } = render(<BLESettingsDrawer {...createDrawerProps({
             ledBrightnessStatus: { brightness: 0 },
@@ -510,13 +553,13 @@ describe('BLESettingsDrawer', () => {
         expect(slider).toHaveAttribute('dir', 'ltr');
         expect(screen.queryByTestId('led-brightness-save')).not.toBeInTheDocument();
         await act(async () => {
-            fireEvent(slider, new CustomEvent('ionInput', { detail: { value: 3 }, bubbles: true }));
+            fireEvent(slider, new CustomEvent('ionChange', { detail: { value: 3 }, bubbles: true }));
         });
         expect(onSetLedBrightness).toHaveBeenLastCalledWith(50);
         await act(async () => {
-            fireEvent(slider, new CustomEvent('ionInput', { detail: { value: 0 }, bubbles: true }));
+            fireEvent(slider, new CustomEvent('ionChange', { detail: { value: 0 }, bubbles: true }));
         });
-        expect(onSetLedBrightness).toHaveBeenLastCalledWith(0);
+        expect(onSetLedBrightness.mock.calls).toEqual([[50], [0]]);
         rerender(<BLESettingsDrawer {...createDrawerProps({
             isUpsideDown: true,
             ledBrightnessStatus: { brightness: 0 },
@@ -668,7 +711,7 @@ describe('BLESettingsDrawer', () => {
         await act(async () => {
             screen.getByRole('button', { name: /カード\/ログ/ }).click();
         });
-        expect(await screen.findByText('ログ周期設定')).toBeInTheDocument();
+        expect(await screen.findByText('記録間隔を変更')).toBeInTheDocument();
         await waitFor(() => {
             expect(screen.getAllByText('5 Hz (0.2秒間隔)').length).toBeGreaterThanOrEqual(2);
         });
@@ -691,10 +734,10 @@ describe('BLESettingsDrawer', () => {
         await act(async () => {
             screen.getByRole('button', { name: /カード\/ログ/ }).click();
         });
-        fireEvent(screen.getByLabelText('ログ周期の保存先'), new CustomEvent('ionChange', { detail: { value: 'browser' }, bubbles: true }));
+        fireEvent(screen.getByLabelText('記録間隔を変更する対象'), new CustomEvent('ionChange', { detail: { value: 'browser' }, bubbles: true }));
         expect(await screen.findByText('アプリ内ログの現在値')).toBeInTheDocument();
-        expect(screen.getByText(/最後に受信した1サンプル/)).toBeInTheDocument();
-        expect(screen.getByText(/平均化しません/)).toBeInTheDocument();
+        expect(screen.getByText(/指定間隔ごとに最新の値/)).toBeInTheDocument();
+        expect(screen.getByText(/平均なし/)).toBeInTheDocument();
         fireEvent(screen.getByText('秒').closest('ion-segment')!, new CustomEvent('ionChange', { detail: { value: 'seconds' }, bubbles: true }));
         fireEvent(screen.getByTestId('browser-log-settings-input'), new CustomEvent('ionInput', { detail: { value: '10' }, bubbles: true }));
         await act(async () => {
@@ -768,6 +811,7 @@ describe('BLESettingsDrawer', () => {
             screen.getByRole('button', { name: /カード\/ログ/ }).click();
         });
         expect(await screen.findByTestId('card-log-auto-start-toggle')).toHaveProperty('disabled', true);
+        expect(screen.getByText('標準周期を使用中')).toBeInTheDocument();
     });
     it('shows browser log status and routes export from the storage panel without a recording mode selector', async () => {
         const onPrepareBrowserLogExport = vi.fn();
@@ -861,7 +905,7 @@ describe('BLESettingsDrawer', () => {
             platformInfo: { platform: 'web', adapterType: 'WebBluetooth', isSupported: true },
         })}/>);
         fireEvent.click(screen.getByRole('button', { name: /FW更新/ }));
-        expect(await screen.findByText(/iPhone／iPadのブラウザではSTM32更新に対応していません/)).toBeInTheDocument();
+        expect(await screen.findByText(/このブラウザではSTM32更新に対応していません/)).toBeInTheDocument();
         const stm32Card = screen.getByText('STM32 FW更新').closest('section')!;
         expect(stm32Card.querySelector('.firmware-update-entry-primary')).toBeDisabled();
     });
@@ -901,6 +945,25 @@ describe('BLESettingsDrawer', () => {
             const requestedUrls = vi.mocked(globalThis.fetch).mock.calls.map(([input]) => String(input));
             expect(requestedUrls.some((url) => url.includes('/api/stm32-firmware/releases'))).toBe(true);
         });
+    });
+    it('rejects a truncated Demo before Wi-Fi preparation even when the catalog digest agrees', async () => {
+        mockFirmwareReleaseFetch({ badDemo: true });
+        const onWriteOtaControl = vi.fn();
+        render(<BLESettingsDrawer {...createDrawerProps({
+            capabilitiesStatus: readyCapabilitiesStatus,
+            connectedDevice: { deviceId: 'device-a', name: 'ULSA EVO #7', nodeId: 7 },
+            otaControlStatus: createOtaControlStatus(),
+            onWriteOtaControl,
+        })}/>);
+        await act(async () => {
+            screen.getByRole('button', { name: /FW更新/ }).click();
+        });
+        const download = await screen.findByRole('button', { name: /FWを取得/ });
+        await waitFor(() => expect(download).not.toBeDisabled());
+        await act(async () => { download.click(); });
+        expect(await screen.findByText(/ESP32用の更新アプリケーションを確認できません/)).toBeInTheDocument();
+        expect(screen.queryByText(/KB 取得済み/)).not.toBeInTheDocument();
+        expect(onWriteOtaControl).not.toHaveBeenCalled();
     });
     it('runs OTA prepare then activate from the single Wi-Fi connection step after firmware is cached', async () => {
         mockFirmwareReleaseFetch();
@@ -1150,12 +1213,17 @@ describe('BLESettingsDrawer', () => {
         expect(screen.getByText('更新用Wi-Fi接続後もESP32に到達できません。iOSのWi-Fi接続先を確認してください')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /転送して更新/ })).toBeDisabled();
     });
-    it('keeps transfer disabled when ESP32 status responds before the portal is active', async () => {
+    it.each([
+        ['inactive', false, false, '本体が更新を受け付けていません。更新モードを確認してください。'],
+        ['expired', true, false, '更新用Wi-Fiの有効期限を確認できません。更新の準備からやり直してください。'],
+        ['updating', true, true, '本体は更新中です。電源を切らずにお待ちください。']
+    ] as const)('keeps transfer disabled on a responding %s portal', async (_, portalActive, updating, reason) => {
+        void _;
         mockFirmwareReleaseFetch({
             statusBody: {
-                state: 'WiFi Disconnected',
-                portalActive: false,
-                updating: false,
+                state: portalActive ? 'Portal Active' : 'WiFi Disconnected',
+                portalActive,
+                updating,
                 nodeId: 0,
                 ssid: 'ULSA-EVO-OTA-0',
                 remainingSeconds: 0,
@@ -1199,7 +1267,7 @@ describe('BLESettingsDrawer', () => {
         await act(async () => {
             await vi.advanceTimersByTimeAsync(24000);
         });
-        expect(screen.getByText('更新用Wi-Fi接続後もESP32に到達できません。iOSのWi-Fi接続先を確認してください')).toBeInTheDocument();
+        expect(screen.getByText(reason)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: /転送して更新/ })).toBeDisabled();
     });
     it('keeps transfer disabled when ESP32 status reports a different SoftAP SSID', async () => {
@@ -1263,6 +1331,7 @@ describe('BLESettingsDrawer', () => {
             connected: true,
         });
         const onWriteOtaControl = vi.fn(async (op: OtaControlOp) => createOtaControlStatus({
+            protocolVersion: 3, physicalAuthGranted: true,
             lastOpCode: op === 'preparePortal' ? 1 : 2,
             lastOp: op,
             portalActive: op === 'activatePortal',
@@ -1277,7 +1346,7 @@ describe('BLESettingsDrawer', () => {
             capabilitiesStatus: readyCapabilitiesStatus,
             connectedDevice: { deviceId: 'device-a', name: 'ULSA EVO #0', nodeId: 0 },
             otaControlStatus: createOtaControlStatus({
-                protocolVersion: 3,
+                protocolVersion: 3, physicalAuthGranted: true,
                 hasCredentials: true,
                 nodeId: 0,
                 ssid: 'ULSA-EVO-OTA-0',

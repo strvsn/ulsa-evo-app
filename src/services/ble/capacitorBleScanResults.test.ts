@@ -22,6 +22,7 @@ describe('normalizeCapacitorBleScanResult', () => {
       name: 'ULSA EVO #123',
       nodeId: 123,
       rssi: -64,
+      routingId: undefined,
     });
   });
 
@@ -34,6 +35,22 @@ describe('normalizeCapacitorBleScanResult', () => {
       name: 'ULSA EVO #17',
       nodeId: 17,
       rssi: -72,
+      routingId: undefined,
     });
+  });
+
+  it('reads only the v2 raw product serial suffix from a 20-byte Environmental Sensing payload', () => {
+    const legacy = [7, 0, ...Array(12).fill(0)];
+    const route = [0x12, 0x34, 0x56, 0x78, 0x90, 0xab];
+    const result = (bytes: number[]) => normalizeCapacitorBleScanResult({
+      device: { deviceId: 'opaque-ios-id', name: 'ULSA EVO #0' },
+      serviceData: { '181A': dataViewFromBytes(...bytes) },
+    });
+    expect(result(legacy)?.routingId).toBeUndefined();
+    expect(result(legacy)).toHaveProperty('routingId', undefined);
+    expect(result([...legacy, ...route])).toMatchObject({
+      deviceId: 'opaque-ios-id', nodeId: 7, routingId: '1234567890ab',
+    });
+    expect(result([...legacy, ...route, 0])?.routingId).toBeUndefined();
   });
 });

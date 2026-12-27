@@ -34,7 +34,7 @@ export const disconnectedUnsupportedDrawerProps: ComponentProps<typeof BLESettin
     isSupported: false,
     platformInfo: {
         platform: 'web',
-        adapterType: 'Web Bluetooth',
+        adapterType: 'none',
         browserName: `UnsupportedBrowser_${longDisconnectedError}`,
         secureContext: false,
         webBluetoothAvailable: false,

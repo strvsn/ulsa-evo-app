@@ -41,8 +41,10 @@ const iPadViewports = [
 
 const categories = [
   '概要',
+  'NFC',
   '表示',
   'FW更新',
+  '出荷成績書',
   '時刻',
   'カード/ログ',
   '計測設定',
@@ -378,8 +380,58 @@ describe('BLE settings drawer real-browser geometry', () => {
     installCatalogFixtures();
     visitHarness('ios', 'disconnected');
     cy.get('[data-testid="ble-settings-drawer"]').should('be.visible');
-    cy.contains('このブラウザ/デバイスではBLEがサポートされていません').should('be.visible');
-    cy.contains('BLE未対応環境での長文エラー表示を検証します').should('be.visible');
+    cy.contains('本体への接続にはHTTPSが必要です').should('be.visible');
+    cy.get('.ble-settings-message.warning').should('not.exist');
     auditAllCategories(false);
   });
 });
+
+describe('phone drawer viewport', () => {
+  for (const mode of ['ios', 'md']) {
+    it(`avoids small focus targets inside ${mode} settings`, () => {
+      cy.viewport(393, 852)
+      cy.visit('/cypress/drawer-layout-harness.html?mode=' + mode)
+      cy.contains('.ble-settings-nav-item', /計測設定|I2C設定/).click()
+      cy.get('[data-testid="i2c-node-id-input"] input').should('be.visible').focus()
+        .should(($input) => {
+          expect(parseFloat($input.css('font-size')), 'Node ID font').to.be.at.least(16)
+        })
+      cy.contains('.ble-settings-nav-item', '時刻').click()
+      cy.get('#rtc-timezone-search').scrollIntoView().should('be.visible').focus().should(($input) => {
+        expect(parseFloat($input.css('font-size')), 'timezone font').to.be.at.least(16)
+      })
+    })
+  }
+  it('restores full width after switching categories and closing twice', () => {
+    cy.viewport(393, 852)
+    cy.visit('/dashboard', { onBeforeLoad(win) {
+      win.localStorage.setItem('ulsa-evo-initial-firmware-onboarding-v1', 'hidden')
+    } })
+    const checkDashboardWidth = () => {
+      cy.get('[data-testid="dashboard-shell"]').should(($shell) => {
+        const shell = $shell[0]
+        const host = shell.closest('ion-content')!
+        const scroll = host.shadowRoot!.querySelector<HTMLElement>('[part~="scroll"]')!
+        // Classic scrollbars consume layout space. Overlay scrollbars do not.
+        expect(host.getBoundingClientRect().width, 'full viewport').to.equal(393)
+        expect(scroll.offsetWidth, 'scroll container').to.equal(393)
+        expect(shell.getBoundingClientRect().left).to.equal(0)
+        expect(shell.getBoundingClientRect().right, 'all usable pixels').to.equal(scroll.clientWidth)
+      })
+    }
+    checkDashboardWidth()
+    for (const category of ['時刻', '出荷成績書']) {
+      cy.get('[aria-label="設定メニューを開く"]').click()
+      cy.get('.ble-settings-drawer-panel[aria-modal="true"]').should('be.visible')
+      cy.contains('.ble-settings-nav-item', category).click()
+      cy.get('.ble-settings-drawer-panel').should(($panel) => {
+        const rect = $panel[0].getBoundingClientRect()
+        expect(rect.left).to.equal(0)
+        expect(rect.right).to.equal(393)
+      })
+      cy.get('.ble-settings-close').click()
+      cy.get('.ble-settings-drawer').should('not.exist')
+      checkDashboardWidth()
+    }
+  })
+})

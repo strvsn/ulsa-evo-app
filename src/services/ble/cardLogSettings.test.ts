@@ -18,6 +18,27 @@ describe('cardLogSettings', () => {
     expect(Array.from(buildCardLogSettingsRequest({ op: 'setAutoStart', autoStartEnabled: false }))).toEqual([0x03, 0x00]);
   });
 
+  it.each([20, 21, 100, 599999, 600000])('keeps valid %i ms exactly in little endian', intervalMs => {
+    const request = buildCardLogSettingsRequest({ op: 'setIntervalMs', intervalMs });
+    expect(request).toHaveLength(5);
+    expect(request[0]).toBe(1);
+    expect(new DataView(request.buffer).getUint32(1, true)).toBe(intervalMs);
+  });
+
+  it.each([-1, -0.5, 0, 19, 20.5, 600001, 2 ** 32 + 100, Infinity, NaN])(
+    'rejects invalid %s ms before truncation or wraparound',
+    intervalMs => expect(() => buildCardLogSettingsRequest({ op: 'setIntervalMs', intervalMs })).toThrow()
+  );
+
+  it('rejects malformed runtime commands instead of encoding a different operation', () => {
+    expect(() => buildCardLogSettingsRequest({
+      op: 'setAutoStart', autoStartEnabled: 'false' as unknown as boolean,
+    })).toThrow();
+    expect(() => buildCardLogSettingsRequest({
+      op: 'constructor' as 'setIntervalMs', intervalMs: 100,
+    })).toThrow();
+  });
+
   it('parses the 20 byte settings status', () => {
     expect(parseCardLogSettingsStatus(viewFromBytes(
       3, 3, 0, 0x0f,

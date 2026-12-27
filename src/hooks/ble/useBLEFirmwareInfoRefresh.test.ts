@@ -26,7 +26,9 @@ describe('manual firmware information refresh', () => {
     const { adapter, options } = fixture();
     const { result } = renderHook(() => useBLEFirmwareInfoRefresh(options));
     await act(async () => { await result.current.refreshFirmwareVersions(); });
-    expect(options.setDeviceInfo).toHaveBeenCalledWith(info);
+    const mergeInfo = options.setDeviceInfo.mock.calls[0][0] as (current: DeviceInfo | null) => DeviceInfo;
+    expect(mergeInfo({ ...info, productSerial: '1234567890AB' }))
+      .toEqual({ ...info, productSerial: '1234567890AB' });
     expect(options.updateStm32FirmwareVersion).toHaveBeenCalledWith(version);
     expect(adapter.getDeviceInfo.mock.invocationCallOrder[0]).toBeLessThan(adapter.getStm32FirmwareVersion.mock.invocationCallOrder[0]);
     expect(result.current.firmwareInfoBusy).toBe(false);
@@ -57,7 +59,8 @@ describe('manual firmware information refresh', () => {
     adapter.getStm32FirmwareVersion.mockResolvedValue(null);
     const { result } = renderHook(() => useBLEFirmwareInfoRefresh(options));
     await act(async () => { await result.current.refreshFirmwareVersions(); });
-    expect(options.setDeviceInfo).toHaveBeenCalledWith(info);
+    const mergeInfo = options.setDeviceInfo.mock.calls[0][0] as (current: DeviceInfo | null) => DeviceInfo;
+    expect(mergeInfo(null)).toEqual({ ...info, productSerial: null });
     expect(result.current.firmwareInfoError).toContain('STM32のバージョンを取得できません');
   });
 

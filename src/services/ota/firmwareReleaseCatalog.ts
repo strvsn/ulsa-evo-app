@@ -1,3 +1,4 @@
+import { releaseEndpoint } from './releaseEndpoint';
 export interface FirmwareReleaseNotes {
   ja: string[];
   en: string[];
@@ -55,17 +56,11 @@ interface GitHubRelease {
   assets: GitHubReleaseAsset[];
 }
 
-const DEFAULT_RELEASES_API_URL = '/api/firmware/releases';
 const FIRMWARE_ASSET_NAME = 'firmware.bin';
 const FIRMWARE_RELEASE_ASSET_NAMES = [
   'ulsa-evo-esp32-demo-firmware.bin',
   FIRMWARE_ASSET_NAME,
 ];
-
-const getReleasesApiUrl = (): string => {
-  const overrideUrl = import.meta.env.VITE_ESP32_FIRMWARE_RELEASES_URL;
-  return overrideUrl || DEFAULT_RELEASES_API_URL;
-};
 
 const formatReleaseTitle = (release: GitHubRelease): string =>
   release.name?.trim() || release.tag_name;
@@ -158,7 +153,7 @@ const normalizeReleasePayload = (payload: unknown): Esp32FirmwareReleaseOption[]
 export const fetchEsp32FirmwareReleases = async (
   signal?: AbortSignal
 ): Promise<Esp32FirmwareReleaseOption[]> => {
-  const response = await fetch(getReleasesApiUrl(), {
+  const response = await fetch(releaseEndpoint('esp32'), {
     cache: 'no-store',
     headers: { Accept: 'application/json' },
     signal,
@@ -175,6 +170,10 @@ export const downloadEsp32FirmwareRelease = async (
   release: Esp32FirmwareReleaseOption,
   signal?: AbortSignal
 ): Promise<File> => {
+  if (!Number.isSafeInteger(release.size) || release.size <= 0 ||
+      typeof release.firmwareSha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(release.firmwareSha256)) {
+    throw new Error('更新データの配布情報を確認できません。');
+  }
   const response = await fetch(release.downloadUrl, {
     cache: 'no-store',
     headers: { Accept: 'application/octet-stream' },
@@ -186,5 +185,10 @@ export const downloadEsp32FirmwareRelease = async (
   }
 
   const data = await response.arrayBuffer();
+  if (data.byteLength !== release.size) throw new Error('更新データのサイズが一致しません。');
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  if (sha256 !== release.firmwareSha256.toLowerCase()) throw new Error('更新データの内容が配布情報と一致しません。');
+  signal?.throwIfAborted();
   return new File([data], FIRMWARE_ASSET_NAME, { type: 'application/octet-stream' });
 };

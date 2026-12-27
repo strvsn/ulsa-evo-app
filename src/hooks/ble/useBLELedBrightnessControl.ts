@@ -1,3 +1,4 @@
+import { normalizeLedBrightness } from '../../services/ble/ledBrightness';
 import { useCallback, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { IBLEAdapter } from '../../services/ble';
 import type { LEDBrightnessStatus } from '../../types/ble';
@@ -61,6 +62,11 @@ export const useBLELedBrightnessControl = ({
         if (!status) {
           pendingValueRef.current = null;
           setError('LED輝度制御に対応していません。ESP32 firmwareのLED Brightness Characteristicを確認してください');
+          return;
+        }
+        if (status.brightness !== normalizeLedBrightness(nextBrightness)) {
+          pendingValueRef.current = null;
+          setError('LEDの明るさが指定と異なります。本体の設定を確認してください。');
           return;
         }
       }

@@ -1,4 +1,4 @@
-import type { CardLogControlOp, CardLogControlResult, CardLogControlStatus } from '../../types/ble';
+import type { CardLogControlOp, CardLogControlResult, CardLogControlStatus, CardLogDetailStatus } from '../../types/ble';
 
 export const CARD_LOG_CONTROL_STATUS_LENGTH = 6;
 
@@ -29,6 +29,49 @@ export const buildCardLogControlRequest = (op: CardLogControlOp): Uint8Array => 
     throw new Error(`未対応のカードログ操作です: ${op}`);
   }
   return new Uint8Array([opCode]);
+};
+
+// A control read may replace STOP/BUSY (or a rejected START) with READ/OK.
+// Check the existing post-command reads before resolving the user's operation.
+export const cardLogOperationFailure = (
+  enabled: boolean,
+  response: CardLogControlStatus | null,
+  control: CardLogControlStatus | null,
+  detail: CardLogDetailStatus | null,
+): string | null => {
+  const op = enabled ? 'start' : 'stop';
+  const retry = '設定の「カードを更新」で再確認してください。';
+  const unconfirmed = `前回の操作でカードログの${enabled ? '開始' : '停止'}を確認できませんでした。${retry}`;
+  for (const status of [response, control]) {
+    if (!status || status.protocolVersion !== 1 || (status.lastOp !== op && status.lastOp !== 'read')) {
+      return unconfirmed;
+    }
+    if (enabled && status.result === 'wrongMode') {
+      return 'カードログを開始するには本体をI2C計測モードに戻してください。';
+    }
+    if (status.result === 'busy' || status.result === 'queued') return unconfirmed;
+    if (status.result !== 'ok') return `カードログ操作が完了しませんでした: ${status.result}`;
+    if (status.loggingEnabled !== enabled || !status.cardAvailable) return unconfirmed;
+    // STOP is idempotent even after a storage fault. Before the legacy fallback,
+    // require Ready (3) and either no stop reason (0) or User Disabled (5).
+    if (!enabled && (status.cardState !== 3 || ![0, 5].includes(status.stopReasonCode))) return unconfirmed;
+  }
+
+  // Older firmware can acknowledge the command directly without Detail.
+  if (!detail) return response?.lastOp === op ? null : unconfirmed;
+  if (detail.loggingEnabled !== enabled || detail.inputPaused || detail.recovering) return unconfirmed;
+  if (detail.protocolVersion === 2) {
+    if (detail.recordingRequested !== enabled || detail.quiescent !== (op === 'stop')) return unconfirmed;
+  } else if (detail.protocolVersion !== 1) return unconfirmed;
+  if (enabled) return detail.cardAvailable && !detail.errorStop ? null : unconfirmed;
+  if (detail.fileOpen || detail.bufferedBytes !== 0) return unconfirmed;
+
+  const saveUnconfirmed = `前回のカードログ停止時に全行の保存を確認できませんでした。${retry}`;
+  if (!detail.cardAvailable || detail.errorStop) return saveUnconfirmed;
+  if (detail.protocolVersion === 1) return response?.lastOp === op ? null : saveUnconfirmed;
+  if (detail.queueDepth !== 0 || detail.syncedLogCount !== detail.logCount ||
+      detail.droppedLogCount !== 0 || detail.uncertainLogCount !== 0) return saveUnconfirmed;
+  return null;
 };
 
 export const parseCardLogControlStatus = (value: DataView): CardLogControlStatus => {

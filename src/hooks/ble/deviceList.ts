@@ -6,6 +6,7 @@ export const toDeviceInfo = (device: BLEDevice): BLEDeviceInfo => ({
   name: device.name,
   rssi: device.rssi,
   nodeId: device.nodeId,
+  routingId: device.routingId,
 });
 
 export const sortDevicesByRssi = (devices: BLEDeviceInfo[]): BLEDeviceInfo[] =>
@@ -15,7 +16,8 @@ export const areBLEDeviceInfosEqual = (a: BLEDeviceInfo, b: BLEDeviceInfo): bool
   a.deviceId === b.deviceId &&
   a.name === b.name &&
   a.rssi === b.rssi &&
-  a.nodeId === b.nodeId;
+  a.nodeId === b.nodeId &&
+  a.routingId === b.routingId;
 
 export const areBLEDeviceInfoListsEqual = (a: BLEDeviceInfo[], b: BLEDeviceInfo[]): boolean =>
   a.length === b.length && a.every((device, index) => areBLEDeviceInfosEqual(device, b[index]));

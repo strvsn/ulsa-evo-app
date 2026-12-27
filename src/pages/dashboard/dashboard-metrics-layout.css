@@ -1,8 +1,8 @@
 /* Shared information-card geometry. Keep every card on exactly one grid track. */
 .metrics-fixed {
-  width: min(100%, 1180px);
+  width: var(--dashboard-column-width);
   margin: 0 auto;
-  padding: 0 var(--section-margin) 1rem;
+  padding: 0 0 1rem;
   box-sizing: border-box;
 }
 

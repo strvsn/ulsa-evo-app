@@ -1,3 +1,25 @@
+/* Shared shadows for dashboard cards and Ionic overlays (rendered outside the dashboard).
+ * Wide plots keep their shallow edge. Recording glow, focus rings and LED cues are state indicators. */
+:root {
+  --instrument-card-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+  --instrument-floating-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
+  --instrument-dialog-shadow: 0 24px 72px rgb(3 19 28 / 42%);
+  --instrument-drawer-shadow: 24px 0 72px rgb(3 19 28 / 42%);
+}
+
+.dashboard-content.slate-theme,
+.ble-settings-drawer-slate:not(.ble-settings-drawer-light) {
+  --instrument-card-shadow: 0 12px 32px rgba(5, 18, 26, 0.16);
+}
+
+.dashboard-content.light-theme,
+.ble-settings-drawer-light,
+.ble-modal-light {
+  --instrument-card-shadow: 0 12px 32px rgba(35, 58, 70, 0.12);
+  --instrument-floating-shadow: 0 10px 26px rgba(35, 58, 70, 0.12);
+  --instrument-drawer-shadow: 24px 0 72px rgb(35 58 70 / 20%);
+}
+
 /* For information on how to create your own theme, please refer to:
 http://ionicframework.com/docs/theming/ */
 

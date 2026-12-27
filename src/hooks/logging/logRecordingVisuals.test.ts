@@ -127,3 +127,13 @@ describe('logRecordingVisuals', () => {
     expect(appStorageError[1]).toMatchObject({ destination: 'browser', selected: false, state: 'error' });
   });
 });
+
+it('keeps the session armed but presents waiting independently of card confirmation', () => {
+  const state = { mode: 'dual' as const, connectionState: 'disconnected', cardLoggingActive: false,
+    cardAvailable: false, cardUnknown: true, cardErrorActive: false, browserLogStatus: activeBrowserLog };
+  expect(getLogRecordingDestinations(state).map(d => d.detail)).toEqual(['未確認', '受信待ち']);
+  expect(getLogRecordingDestinations({ ...state, connectionState: 'connected',
+    browserLogStatus: { ...activeBrowserLog, waitingForWind: true } })[1].detail).toBe('受信待ち');
+  expect(getLogRecordingDestinations({ ...state, connectionState: 'connected' })[1].state).toBe('recording');
+  expect(getLogRecordingDestinations({ ...state, browserLogStatus: { ...activeBrowserLog, error: '保存不可' } })[1].state).toBe('error');
+});

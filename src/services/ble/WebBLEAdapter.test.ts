@@ -264,6 +264,22 @@ describe('WebBLEAdapter', () => {
         expect(environmentalService.getCharacteristics).not.toHaveBeenCalled();
         await adapter.disconnect();
     });
+    it('repairs one Web field without duplicate listeners', async () => {
+        const { environmentalService, windSpeed, temperature } = createRequiredEnvironmentService();
+        installWebBluetoothMock([environmentalService]);
+        const adapter = new WebBLEAdapter();
+        const onData = vi.fn();
+        const device = await adapter.scanAndSelect();
+        await adapter.connect(device!.deviceId);
+        await adapter.startSensorNotifications(onData);
+        await adapter.repairField!('windSpeed', () => true);
+        windSpeed.emit(uint16LE(234));
+        temperature.emit(int16LE(2100));
+        expect(onData).toHaveBeenCalledTimes(2);
+        expect(windSpeed.startNotifications).toHaveBeenCalledTimes(2);
+        expect(temperature.startNotifications).toHaveBeenCalledOnce();
+        await adapter.disconnect();
+    });
     it('emits each Web standard field independently', async () => {
         const { environmentalService, windDirection, windSpeed, temperature } = createRequiredEnvironmentService();
         installWebBluetoothMock([environmentalService]);
@@ -321,6 +337,64 @@ describe('WebBLEAdapter', () => {
         finally {
             await adapter.disconnect();
             consoleError.mockRestore();
+        }
+    });
+    it('waits for the pending link history read before starting a subscription', async () => {
+        const { environmentalService, windDirection } = createRequiredEnvironmentService();
+        const service = createService(SERVICE_UUIDS.ULSA_WIND);
+        const link = createCharacteristic(CHARACTERISTIC_UUIDS.LINK_HISTORY);
+        service.setCharacteristic(CHARACTERISTIC_UUIDS.LINK_HISTORY, link);
+        installWebBluetoothMock([environmentalService, service]);
+        let finish!: (value: DataView) => void;
+        link.readValue.mockImplementation(() => new Promise<DataView>(resolve => { finish = resolve; }));
+        const adapter = new WebBLEAdapter();
+        const device = await adapter.scanAndSelect();
+        await adapter.connect(device!.deviceId);
+        try {
+            const history = adapter.readLinkHistory();
+            await flushBackgroundBleTasks();
+            const sensors = adapter.startSensorNotifications(vi.fn());
+            await flushBackgroundBleTasks();
+            expect(windDirection.startNotifications).not.toHaveBeenCalled();
+            finish(dataViewFromBytes(1));
+            await Promise.all([history, sensors]);
+            expect(link.readValue).toHaveBeenCalledOnce();
+            expect(windDirection.startNotifications).toHaveBeenCalledOnce();
+        }
+        finally {
+            await adapter.disconnect();
+        }
+    });
+    it.each(['success', 'failure', 'stop'])('serializes optional subscriptions across %s', async (outcome) => {
+        const { environmentalService } = createRequiredEnvironmentService();
+        const service = createService(SERVICE_UUIDS.ULSA_WIND);
+        const sound = createCharacteristic(CHARACTERISTIC_UUIDS.SOUND_SPEED);
+        const heading = createCharacteristic(CHARACTERISTIC_UUIDS.HEADING_SPEED);
+        service.setCharacteristic(CHARACTERISTIC_UUIDS.SOUND_SPEED, sound);
+        service.setCharacteristic(CHARACTERISTIC_UUIDS.HEADING_SPEED, heading);
+        installWebBluetoothMock([environmentalService, service]);
+        let release!: () => void;
+        sound.startNotifications.mockImplementation(() => new Promise<void>((resolve, reject) => {
+            release = () => outcome === 'failure' ? reject(new Error('GATT failure')) : resolve();
+        }));
+        const adapter = new WebBLEAdapter();
+        const device = await adapter.scanAndSelect();
+        await adapter.connect(device!.deviceId);
+        try {
+            const result = await adapter.startSensorNotifications(vi.fn());
+            expect(result.required.windSpeed).toBe(true);
+            await flushBackgroundBleTasks();
+            expect(sound.startNotifications).toHaveBeenCalledOnce();
+            expect(heading.startNotifications).not.toHaveBeenCalled();
+            if (outcome === 'stop')
+                await adapter.stopSensorNotifications();
+            release();
+            await flushBackgroundBleTasks();
+            expect(heading.startNotifications).toHaveBeenCalledTimes(outcome === 'stop' ? 0 : 1);
+            expect(sound.startNotifications).toHaveBeenCalledOnce();
+        }
+        finally {
+            await adapter.disconnect();
         }
     });
     it('does not start the next standard subscription while one is still pending', async () => {
@@ -408,11 +482,9 @@ describe('WebBLEAdapter', () => {
         ];
         updates.forEach(([characteristic, value]) => characteristic.emit(value));
         expect(onData).toHaveBeenCalledTimes(updates.length);
-        expect(ulsaService.getCharacteristic).not.toHaveBeenCalledWith(CHARACTERISTIC_UUIDS.WIND_AXIS_SPEEDS);
         expect(onData).toHaveBeenLastCalledWith(expect.objectContaining({
             changedField: 'temperature', latestSnapshot: expect.objectContaining({
                 windDirection: 91, windSpeed: 3, temperature: 21.6, soundSpeed: 344.2,
-                windSpeedA: null, windSpeedB: null,
             }),
         }));
         await adapter.disconnect();
@@ -676,6 +748,97 @@ describe('WebBLEAdapter', () => {
         });
         expect(server.getPrimaryService).toHaveBeenCalledWith(SERVICE_UUIDS.ULSA_WIND);
         await adapter.disconnect();
+    });
+    describe.each(['OTA_CONTROL', 'STM32_UPDATE_CONTROL'] as const)('%s GATT queue', (key) => {
+        const prepare = async () => {
+            vi.useFakeTimers();
+            const service = createService(SERVICE_UUIDS.ULSA_WIND);
+            const rtc = createCharacteristic(CHARACTERISTIC_UUIDS.RTC_TIMEZONE_CONTROL, { read: true });
+            const control = createCharacteristic(CHARACTERISTIC_UUIDS[key], { read: true, write: true, notify: true });
+            const pending = new DataView(new ArrayBuffer(23));
+            pending.setUint8(0, 3);
+            pending.setUint8(2, 7);
+            pending.setUint8(5, 0x10);
+            pending.setUint32(14, 60, true);
+            pending.setUint8(18, 123);
+            control.value = pending;
+            rtc.value = createRtcTimezoneStatus(1);
+            service.setCharacteristic(rtc.uuid, rtc);
+            service.setCharacteristic(control.uuid, control);
+            const { emitGattDisconnect } = installWebBluetoothMock([service]);
+            const adapter = new WebBLEAdapter();
+            const device = await adapter.scanAndSelect();
+            await adapter.connect(device!.deviceId);
+            const read = () => key === 'OTA_CONTROL' ? adapter.getOtaControlStatus() : adapter.getStm32UpdateControlStatus();
+            const start = () => key === 'OTA_CONTROL'
+                ? adapter.writeOtaControl('preparePortal')
+                : adapter.writeStm32UpdateControl('preparePortal', { target: 'F411', releaseTag: 'test-r29', expectedNodeId: 123 });
+            return { adapter, control, rtc, read, start, emitGattDisconnect, deviceId: device!.deviceId };
+        };
+        it('waits for the active read, writes exactly once and protects status polling', async () => {
+            const { adapter, control, rtc, start } = await prepare();
+            let occupied = true;
+            let release!: () => void;
+            rtc.readValue.mockImplementationOnce(() => new Promise<DataView>(resolve => {
+                release = () => { occupied = false; resolve(rtc.value!); };
+            }));
+            control.writeValue.mockImplementation(async () => {
+                if (occupied)
+                    throw new DOMException('GATT operation failed', 'NotSupportedError');
+            });
+            const first = adapter.getRtcTimezoneStatus();
+            await vi.advanceTimersByTimeAsync(0);
+            const outcome = start().catch((error: Error) => error.name);
+            await vi.advanceTimersByTimeAsync(10);
+            release();
+            await first;
+            await vi.advanceTimersByTimeAsync(1);
+            const second = adapter.getRtcTimezoneStatus();
+            await vi.advanceTimersByTimeAsync(10);
+            const readsDuringWrite = rtc.readValue.mock.calls.length;
+            await vi.advanceTimersByTimeAsync(5300);
+            expect(await outcome).toMatchObject({ protocolVersion: 3, result: 'authorizationRequired', hasCredentials: false });
+            expect(readsDuringWrite).toBe(1);
+            expect(control.readValue).toHaveBeenCalledTimes(1);
+            await second;
+            expect(rtc.readValue).toHaveBeenCalledTimes(2);
+            expect(control.writeValue).toHaveBeenCalledTimes(1);
+            const payload = new Uint8Array(control.writeValue.mock.calls[0][0] as ArrayBuffer);
+            expect(payload[0]).toBe(1);
+            expect(payload.length).toBe(key === 'OTA_CONTROL' ? 1 : 17);
+            await adapter.disconnect();
+        });
+        it('keeps refresh and stale connection requests behind a pending read', async () => {
+            const { adapter, control, rtc, read, start, emitGattDisconnect, deviceId } = await prepare();
+            let release!: () => void;
+            rtc.readValue.mockImplementationOnce(() => new Promise<DataView>(resolve => {
+                release = () => resolve(rtc.value!);
+            }));
+            const earlier = adapter.getRtcTimezoneStatus();
+            await vi.advanceTimersByTimeAsync(0);
+            const refresh = read().catch(() => null);
+            const queued = start().catch(() => null);
+            await vi.advanceTimersByTimeAsync(10);
+            emitGattDisconnect();
+            await adapter.connect(deviceId);
+            release();
+            await vi.advanceTimersByTimeAsync(5300);
+            await Promise.all([earlier, refresh, queued]);
+            expect(control.readValue).not.toHaveBeenCalled();
+            expect(control.writeValue).not.toHaveBeenCalled();
+            expect(await read()).toMatchObject({ result: 'authorizationRequired' });
+            await adapter.disconnect();
+        });
+        it('does not repeat a failed write and releases the queue for a status read', async () => {
+            const { adapter, control, read, start } = await prepare();
+            control.writeValue.mockRejectedValueOnce(new DOMException('GATT operation failed', 'NotSupportedError'));
+            await expect(start()).rejects.toMatchObject({ name: 'NotSupportedError' });
+            expect(control.writeValue).toHaveBeenCalledTimes(1);
+            expect(control.readValue).not.toHaveBeenCalled();
+            expect(await read()).toMatchObject({ result: 'authorizationRequired' });
+            expect(control.writeValue).toHaveBeenCalledTimes(1);
+            await adapter.disconnect();
+        });
     });
     it('writes Web I2C config commands and returns the parsed final status', async () => {
         vi.useFakeTimers();

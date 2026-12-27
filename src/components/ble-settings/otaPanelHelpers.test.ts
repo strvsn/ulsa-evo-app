@@ -3,6 +3,7 @@ import type { OtaControlStatus } from '../../types/ble';
 import type { Esp32OtaHttpStatus, Esp32OtaSession } from '../../services/ota/esp32OtaTransfer';
 import {
   describeNodeIdDifference,
+  matchesCachedFirmware,
   describeNodeIdValues,
   describeJoinResult,
   isPortalStatusReadyForSession,
@@ -13,7 +14,7 @@ import {
   validatePhysicalAuthorizationStatus,
   waitForPhysicalAuthorization,
 } from './otaPanelHelpers';
-import { confirmLegacyOtaMigration } from './otaAuthorizationFlow';
+import { confirmLegacyOtaMigration, resolveOtaAuthorization } from './otaAuthorizationFlow';
 
 const session: Esp32OtaSession = {
   ssid: 'ULSA-EVO-OTA-7',
@@ -44,11 +45,26 @@ describe('OTA session binding and informational Node ID', () => {
     expect(portalStatusSsidMatchesSession({ ssid: session.ssid } as Esp32OtaHttpStatus, session)).toBe(true);
     expect(portalStatusSsidMatchesSession({ ssid: '' } as Esp32OtaHttpStatus, session)).toBe(false);
     expect(isPortalStatusReadyForSession({
-      portalActive: true,
+      portalActive: true, updating: false,
       ssid: session.ssid,
       nodeId: 8,
     } as Esp32OtaHttpStatus, session)).toBe(true);
   });
+
+  it('keeps a recovery portal bound to its own session', () => {
+    const recovery = { portalActive: true, ssid: session.ssid, updating: false,
+      recoveryPortal: true, appDriven: false, sessionOrigin: 'recovery', remainingSeconds: 120 } as Esp32OtaHttpStatus;
+    expect(isPortalStatusReadyForSession(recovery, { ...session, sessionOrigin: 'recovery' })).toBe(true);
+    expect(isPortalStatusReadyForSession(recovery, session)).toBe(false);
+  });
+
+  it.each([{ updating: undefined }, { updating: true }, { error: 'Upload aborted' }, { purpose: 'stm32_update' },
+    { sessionOrigin: 'initial_setup' }, { portalActive: false }, { targetProfile: 'initial' }])(
+    'never accepts a busy, failed, or conflicting native portal %o', partial => {
+      expect(isPortalStatusReadyForSession({
+        portalActive: true, ssid: session.ssid, updating: false, ...partial,
+      } as Esp32OtaHttpStatus, session)).toBe(false);
+    });
 
   it('reports a changed Node ID only as an informational warning', () => {
     expect(describeNodeIdDifference(7, 8)).toMatch(/任意の識別ラベル/);
@@ -97,6 +113,16 @@ describe('OTA physical authorization', () => {
     expect(confirmLegacyOtaMigration(authStatus({ protocolVersion: 2 }), 'legacy')).toBe(false);
     expect(confirmLegacyOtaMigration(authStatus({ protocolVersion: 3 }), 'v3')).toBe(true);
     window.confirm = confirm;
+  });
+
+  it.each([1, 3, 4])('rejects ungranted v%s credentials before activation', async protocolVersion => {
+    const result = await resolveOtaAuthorization({
+      initialStatus: authStatus({ protocolVersion, result: 'ok', physicalAuthRequired: false,
+        hasCredentials: true, ...session }),
+      readStatus: async () => null, describeResult: String, waitingMessage: '',
+      onWaiting: () => {}, onFinishedWaiting: () => {},
+    });
+    expect(result.error).toBeTruthy();
   });
 
   it('distinguishes pending and granted v3 sessions', () => {
@@ -154,5 +180,36 @@ describe('OTA physical authorization', () => {
 
     expect(reads).toBe(1);
     expect(result).toBe(granted);
+  });
+});
+
+describe('ESP32 cached release binding', () => {
+  const digest = 'a'.repeat(64);
+  const old = { id: 'previous', tagName: 'esp32-fw-v1.0.3-r12', assetName: 'ulsa-evo-esp32-demo-firmware.bin',
+    firmwareSha256: digest, size: 3, latest: false, title: '', publishedAt: '', downloadUrl: '' };
+  const cached = { releaseId: old.id, digest, file: new File(['bin'], 'firmware.bin') };
+  const identity = { profile: 'demo' as const, dirty: false, version: '1.0.3',
+    revision: 12, sha256: digest, commit: 'c'.repeat(40) };
+  it.each([true, false])('rechecks identity and tag before transfer, initial=%s', initial => {
+    const file = { ...cached, identity };
+    expect(matchesCachedFirmware(file, old, initial)).toBe(true);
+    expect(matchesCachedFirmware(cached, old, initial)).toBe(false);
+    expect(matchesCachedFirmware(file, { ...old, tagName: 'esp32-fw-v2.0.4-r18' }, initial)).toBe(false);
+    expect(matchesCachedFirmware(file, { ...old, assetName: 'firmware.bin' }, initial)).toBe(false);
+    expect(matchesCachedFirmware(file, { ...old, firmwareSha256: '0'.repeat(64) }, initial)).toBe(false);
+  });
+  it('retains the legacy unversioned firmware.bin fallback only for an existing device', () => {
+    const legacy = { ...old, tagName: 'esp32-fw-20260705', assetName: 'firmware.bin' };
+    const verified = { ...cached, checkedLegacyTag: legacy.tagName };
+    expect(matchesCachedFirmware(verified, legacy, false)).toBe(true);
+    expect(matchesCachedFirmware(cached, legacy, false)).toBe(false);
+    expect(matchesCachedFirmware(verified, { ...legacy, assetName: undefined }, false)).toBe(false);
+    expect(matchesCachedFirmware(verified, { ...legacy, tagName: '' }, false)).toBe(false);
+    expect(matchesCachedFirmware(verified, { ...legacy, size: 4 }, false)).toBe(false);
+    expect(matchesCachedFirmware(verified, legacy, true)).toBe(false);
+    const stable = { ...legacy, tagName: 'esp32-fw-stable' };
+    expect(matchesCachedFirmware(verified, stable, false)).toBe(false);
+    expect(matchesCachedFirmware({ ...cached, checkedLegacyTag: stable.tagName }, stable, false)).toBe(true);
+    expect(matchesCachedFirmware(cached, legacy, true)).toBe(false);
   });
 });

@@ -1,0 +1,27 @@
+.panel-recovery {
+  margin: auto;
+  width: min(88vw, 360px);
+  border: 0;
+  padding: 20px;
+  border-radius: 18px;
+  color: #142630;
+  background: white;
+  font-size: 16px;
+}
+.panel-recovery::backdrop { background: #10273366; }
+.panel-recovery p { font-size: 14px; line-height: 1.5; }
+.panel-recovery > div { display: flex; gap: 12px; margin-top: 16px; }
+.panel-recovery button { flex: 1; }
+.preference-notice {
+  position: fixed;
+  z-index: 99999;
+  inset: auto 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  margin-inline: auto;
+  max-width: 420px;
+  padding: 14px;
+  color: white;
+  background: #172933;
+  border-radius: 12px;
+  font: 14px/1.5 system-ui;
+  pointer-events: none;
+}

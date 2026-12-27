@@ -2,7 +2,25 @@ import Foundation
 import UIKit
 import Capacitor
 import CoreMotion
+import CoreNFC
 import WebKit
+
+#if DEBUG
+import OSLog
+
+private final class EvoDebugHandler: NSObject, WKScriptMessageHandler {
+    private let logger = Logger(subsystem: "ULSA.EVO", category: "Link")
+    private var sequence = 0
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame,
+              let v = message.body as? [Int], v.count == 9,
+              v.allSatisfy({ (-1...Int(Int32.max)).contains($0) }) else { return }
+        sequence += 1
+        let line = "seq=\(sequence) link=\(v[0]) stream=\(v[1]) attempt=\(v[2]) missing=\(v[3]) recording=\(v[4]) error=\(v[5]) rows=\(v[6]) pendingBytes=\(v[7]) ageMs=\(v[8])"
+        logger.notice("\(line, privacy: .public)")
+    }
+}
+#endif
 
 @objc(ULSAEvoBridgeViewController)
 class ULSAEvoBridgeViewController: CAPBridgeViewController {
@@ -58,13 +76,15 @@ class ULSAEvoBridgeViewController: CAPBridgeViewController {
         // before loadWebView(). Publish on every navigation without an async
         // startup gate that could delay BLE or briefly expose device-only APIs.
         let isMac = ProcessInfo.processInfo.isiOSAppOnMac ? "true" : "false"
+        let nfcAvailable = NFCNDEFReaderSession.readingAvailable ? "true" : "false"
         let runtimeScript = WKUserScript(
-            source: "window.__ULSA_NATIVE_RUNTIME = Object.freeze({isIOSAppOnMac: \(isMac)});",
+            source: "window.__ULSA_NATIVE_RUNTIME = Object.freeze({isIOSAppOnMac: \(isMac), nfcAvailable: \(nfcAvailable)});",
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         )
         webView?.configuration.userContentController.addUserScript(runtimeScript)
 #if DEBUG
+        webView?.configuration.userContentController.add(EvoDebugHandler(), name: "evoDebug")
         if ProcessInfo.processInfo.isiOSAppOnMac {
             let inputDiagnostics = WKUserScript(source: """
                 window.__ULSA_MAC_INPUT_DIAGNOSTICS = {pointerdown: 0, click: 0, errors: 0};
@@ -90,6 +110,7 @@ class ULSAEvoBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(ULSASlideImageSharePlugin())
         bridge?.registerPluginInstance(ULSAAppInfoPlugin())
         bridge?.registerPluginInstance(ULSALogArchivePlugin())
+        bridge?.registerPluginInstance(ULSANfcPlugin())
     }
 
     override func viewDidAppear(_ animated: Bool) {

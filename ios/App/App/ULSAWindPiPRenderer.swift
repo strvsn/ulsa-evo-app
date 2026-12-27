@@ -20,9 +20,9 @@ enum ULSAWindPiPLogState: String {
 struct ULSAWindPiPSnapshot {
     let windSpeedMps: Double?
     let windDirectionDegrees: Double?
-    let temperatureCelsius: Double?
-    let soundSpeedMps: Double?
-    let headingSpeedMps: Double?
+    var temperatureCelsius: Double?
+    var soundSpeedMps: Double?
+    var headingSpeedMps: Double?
     let windSpeedAverage10mMps: Double?
     let windSpeedUnit: String
     let dataState: ULSAWindPiPDataState
@@ -32,9 +32,31 @@ struct ULSAWindPiPSnapshot {
     let appLogDetail: String?
     let themeVariant: ULSAWindRoseThemeVariant
     let capturedAtMs: Double
+    var measurementNotice: String?
+    var temperatureReceivedAtMs: Double?
+    var soundSpeedReceivedAtMs: Double?
+    var headingSpeedReceivedAtMs: Double?
+
+    // A fresh wind vector must not extend the lifetime of other readings.
+    // Clear in place so a clock adjustment cannot revive an expired value.
+    mutating func expireTelemetry(nowMs: Double, staleIntervalMs: Double) {
+        func fresh(_ at: Double?) -> Bool {
+            guard let at, at.isFinite, at >= 0 else { return false }
+            let age = nowMs - at
+            return age >= 0 && age <= staleIntervalMs
+        }
+        if !fresh(temperatureReceivedAtMs) { temperatureCelsius = nil }
+        if !fresh(soundSpeedReceivedAtMs) { soundSpeedMps = nil }
+        if !fresh(headingSpeedReceivedAtMs) { headingSpeedMps = nil }
+    }
 
     var hasLiveData: Bool {
         dataState == .live && windSpeedMps != nil && windDirectionDegrees != nil
+    }
+
+    // Use received speed so the preceding animated angle disappears immediately at zero.
+    var hasDisplayWindDirection: Bool {
+        hasLiveData && (windSpeedMps ?? 0) > 0
     }
 }
 
@@ -173,7 +195,6 @@ final class ULSAWindPiPRenderer {
         }
         drawGaugeCenterMetrics(
             snapshot: snapshot,
-            frame: frame,
             center: center,
             colors: colors,
             context: context
@@ -183,15 +204,15 @@ final class ULSAWindPiPRenderer {
 
     private func drawGaugeCenterMetrics(
         snapshot: ULSAWindPiPSnapshot,
-        frame: ULSAWindRoseMotionFrame,
         center: CGPoint,
         colors: ULSAWindRoseRenderPalette,
         context: CGContext
     ) {
         let live = snapshot.hasLiveData
         let valueColor = live ? colors.text : colors.secondary
-        let direction = live ? "\(Int(frame.peakDirectionDegrees.rounded()))°" : "--"
-        let speed = live ? formatSpeed(frame.speedMps, unit: snapshot.windSpeedUnit) : "--"
+        let angle = (snapshot.windDirectionDegrees ?? 0).truncatingRemainder(dividingBy: 360)
+        let direction = snapshot.hasDisplayWindDirection ? "\(Int((angle < 0 ? angle + 360 : angle).rounded()) % 360)°" : "--"
+        let speed = live ? formatOptionalSpeed(snapshot.windSpeedMps, unit: snapshot.windSpeedUnit) : "--"
 
         drawText(
             direction,
@@ -472,7 +493,7 @@ final class ULSAWindPiPRenderer {
         let stateText: String
         switch state {
         case .disabled: stateText = "OFF"
-        case .ready: stateText = "待機"
+        case .ready: stateText = detail ?? "待機"
         case .recording: stateText = "記録"
         case .error: stateText = detail ?? "異常"
         }
@@ -488,7 +509,7 @@ final class ULSAWindPiPRenderer {
         context.strokePath()
         context.restoreGState()
 
-        let font = UIFont.systemFont(ofSize: state == .error && detail != nil ? 18 : 23, weight: .bold)
+        let font = UIFont.systemFont(ofSize: detail != nil ? 18 : 23, weight: .bold)
         let text = "\(label) \(stateText)"
         let textSize = (text as NSString).size(withAttributes: [.font: font])
 
@@ -539,6 +560,9 @@ final class ULSAWindPiPRenderer {
         snapshot: ULSAWindPiPSnapshot
     ) -> (text: String, color: (SemanticColors) -> UIColor) {
         if snapshot.hasLiveData {
+            if let notice = snapshot.measurementNotice {
+                return (notice, { notice.hasPrefix("計測無効") ? $0.recording : $0.error })
+            }
             return ("LIVE", { $0.ready })
         }
         switch snapshot.dataState {
@@ -599,7 +623,7 @@ final class ULSAWindPiPRenderer {
         default: converted = speedMps
         }
         if unit == "cm/s" { return String(format: "%.0f", converted) }
-        return String(format: unit == "km/h" ? "%.1f" : "%.2f", converted)
+        return String(format: "%.2f", converted)
     }
 
     private func formatOptionalSpeed(_ speedMps: Double?, unit: String) -> String {

@@ -14,21 +14,27 @@ import {
   type WindReferenceMode,
 } from '../../hooks/useWindReferenceNavigation';
 import { useWindPip } from '../../hooks/useWindPip';
+import type { SensorDisplayUpdate } from '../../hooks/ble/types';
+import type { SubscribeUnchangedDisplay } from '../../types/sensor';
+import { SlideShareAction } from './SlideShareAction';
 import { useLongPressSlideImageShare } from '../../hooks/useLongPressSlideImageShare';
 import { isNativeTrueHeadingAvailable } from '../../services/nativeTrueHeading';
 import type { WindPipDataState, WindPipLogState } from '../../services/nativeWindPip';
 import type { WindSpeedUnit } from '../../utils/windSpeedConverter';
-import { convertWindSpeed } from '../../utils/windSpeedConverter';
+import { formatLiveSpeed } from '../../utils/windSpeedConverter';
 import { calculateTrueWind } from '../../utils/trueWind';
+import { isZeroWindSpeed } from '../../utils/windDirectionDisplay';
 import { ControlIconButton, NativeControlButton } from '../controls';
 import './WindRoseGaugeSlide.css';
 
 interface WindRoseGaugeSlideProps {
   isActive?: boolean;
+  drawingPaused?: boolean;
   screenRotationDegrees?: number;
   isUlsaConnected?: boolean;
   windSpeed: number | null;
   windSpeedUnit: WindSpeedUnit;
+  directionAvailable?: boolean;
   windDirectionContinuous: number;
   temperature: number | null;
   soundSpeed: number | null;
@@ -39,6 +45,9 @@ interface WindRoseGaugeSlideProps {
   appLogState: WindPipLogState;
   appLogDetail?: string;
   sampleTimestampMs?: number | null;
+  telemetryReceivedAt?: SensorDisplayUpdate['telemetryReceivedAt'];
+  subscribeUnchangedDisplay?: SubscribeUnchangedDisplay;
+  measurementNotice?: string;
   themeVariant?: WindRoseThemeVariant;
   dataState?: WindPipDataState;
   onUnitCycle: () => void;
@@ -73,9 +82,7 @@ const getPeakHoldReferenceLabel = (
 };
 
 const formatPeakHoldSpeed = (speedMps: number, unit: WindSpeedUnit): string => {
-  const converted = convertWindSpeed(speedMps, unit);
-  if (unit === 'cm/s') return Math.round(converted).toString();
-  return converted.toFixed(unit === 'km/h' ? 1 : 2);
+  return formatLiveSpeed(speedMps, unit);
 };
 
 type PeakHoldStyle = CSSProperties & {
@@ -104,11 +111,13 @@ const getPeakHoldStyle = (
 
 const WindRoseGaugeSlide: React.FC<WindRoseGaugeSlideProps> = ({
   isActive = true,
+  drawingPaused = false,
   screenRotationDegrees = 0,
   isUlsaConnected = true,
   windSpeed,
   windSpeedUnit,
   windDirectionContinuous,
+  directionAvailable = true,
   temperature,
   soundSpeed,
   headingSpeed,
@@ -118,6 +127,9 @@ const WindRoseGaugeSlide: React.FC<WindRoseGaugeSlideProps> = ({
   appLogState,
   appLogDetail,
   sampleTimestampMs = null,
+  telemetryReceivedAt,
+  subscribeUnchangedDisplay,
+  measurementNotice,
   themeVariant = 'graphite',
   dataState = isUlsaConnected && windSpeed !== null ? 'live' : 'disconnected',
   onUnitCycle,
@@ -150,11 +162,10 @@ const WindRoseGaugeSlide: React.FC<WindRoseGaugeSlideProps> = ({
     ? (screenRotationDegrees % 360 + 360) % 360
     : 0;
   const windReferenceRotationDegrees = trueHeading === null ? 0 : referenceRotationDegrees;
-  const groundSpeedMps = windReferenceMode === 'gnss'
-    && navigation.gnssSample.available
-    && navigation.gnssSample.speedMps !== null
-    && Number.isFinite(navigation.gnssSample.speedMps)
-    ? Math.max(0, navigation.gnssSample.speedMps)
+  // The last sample may outlive its validity. Keep a usable fix's measured
+  // speed here, even when the correction treats a stationary platform as zero.
+  const groundSpeedMps = windReferenceMode === 'gnss' && navigation.gnssAssessment.usable
+    ? navigation.gnssSample.speedMps
     : null;
   const hasWindData = isUlsaConnected
     && dataState === 'live'
@@ -172,6 +183,7 @@ const WindRoseGaugeSlide: React.FC<WindRoseGaugeSlideProps> = ({
     if (
       windReferenceMode !== 'gnss'
       || !hasWindData
+      || !directionAvailable
       || windSpeed === null
       // GNSS mode intentionally keeps producing a reference value when the
       // magnetic heading is imprecise. The displayed uncertainty sector is
@@ -199,6 +211,7 @@ const WindRoseGaugeSlide: React.FC<WindRoseGaugeSlideProps> = ({
     navigationTimestampsAligned,
     hasCompassHeading,
     windDirectionContinuous,
+    directionAvailable,
     windReferenceMode,
     windSpeed,
     referenceRotationDegrees,
@@ -208,7 +221,9 @@ const WindRoseGaugeSlide: React.FC<WindRoseGaugeSlideProps> = ({
   const displayWindDirection = isTrueWindApplied
     ? (trueWindSolution.directionFromDeviceDegrees ?? windDirectionContinuous)
     : windDirectionContinuous + windReferenceRotationDegrees;
-  const hasDisplayWindDirection = hasWindData && trueWindSolution?.isCalm !== true;
+  const hasDisplayWindDirection = hasWindData && directionAvailable
+    && !isZeroWindSpeed(displayWindSpeed)
+    && trueWindSolution?.isCalm !== true;
   const directionReference = isTrueWindApplied
     ? 'trueWind'
     : windReferenceMode === 'gnss'
@@ -262,6 +277,7 @@ const WindRoseGaugeSlide: React.FC<WindRoseGaugeSlideProps> = ({
     windSpeed,
     // PiPはバックグラウンド位置情報に依存せず、常にULSA基準風向を使う。
     windDirection: windDirectionContinuous,
+    directionAvailable,
     temperature,
     soundSpeed,
     headingSpeed,
@@ -273,6 +289,9 @@ const WindRoseGaugeSlide: React.FC<WindRoseGaugeSlideProps> = ({
     appLogDetail,
     themeVariant,
     sampleTimestampMs,
+    telemetryReceivedAt,
+    subscribeUnchangedDisplay,
+    measurementNotice,
     onRestoreRequested: onRequestActivate,
   });
   const windPipActivity = windPip.active || windPip.busy;
@@ -330,6 +349,7 @@ const WindRoseGaugeSlide: React.FC<WindRoseGaugeSlideProps> = ({
                 : <Compass aria-hidden="true" size={21} strokeWidth={2.1} />}
             </ControlIconButton>
           )}
+          <SlideShareAction className="wind-rose-corner-action" imageShare={imageShare} />
           {windPip.available && (
             <ControlIconButton
               className={`wind-rose-corner-action wind-rose-corner-action-right wind-rose-pip-action${windPip.active ? ' active' : ''}`}
@@ -347,6 +367,11 @@ const WindRoseGaugeSlide: React.FC<WindRoseGaugeSlideProps> = ({
               <PictureInPicture2 aria-hidden="true" size={21} strokeWidth={2.1} />
             </ControlIconButton>
           )}
+          {hasWindData && windReferenceMode !== 'off' && !gnssPendingReason && (
+            <div className="wind-rose-gnss-wait-reason">
+              {isTrueWindApplied ? '真風・参考' : trueHeading === null ? '方位待ち' : '真北基準'} / 下の数値は本体基準
+            </div>
+          )}
           {gnssPendingReason && (
             <div className="wind-rose-gnss-wait-reason" role="status">
               {gnssPendingReason}
@@ -354,7 +379,7 @@ const WindRoseGaugeSlide: React.FC<WindRoseGaugeSlideProps> = ({
           )}
           <div className="wind-rose-stage slide-image-share-target" {...imageShare.handlers}>
             <WindRoseGauge
-              isActive={isActive}
+              isActive={isActive && !drawingPaused}
               hasWindData={hasWindData}
               hasWindDirection={hasDisplayWindDirection}
               windSpeed={displayWindSpeed}
@@ -416,7 +441,7 @@ const WindRoseGaugeSlide: React.FC<WindRoseGaugeSlideProps> = ({
                     aria-label={hold
                       ? `ピークホールド${slotNumber}。${getPeakHoldReferenceLabel(hold.directionReference)
                         ? `${getPeakHoldReferenceLabel(hold.directionReference)}、`
-                        : ''}${Math.round(hold.displayDirectionDegrees)}度、${formatPeakHoldSpeed(hold.speedMps, windSpeedUnit)} ${windSpeedUnit}。現在の風向風速で更新`
+                        : ''}${Math.round(hold.displayDirectionDegrees) % 360}度、${formatPeakHoldSpeed(hold.speedMps, windSpeedUnit)} ${windSpeedUnit}。現在の風向風速で更新`
                       : `ピークホールド${slotNumber}に現在の風向風速を保存`}
                     onClick={() => capturePeakHold(index)}
                   >
@@ -426,7 +451,7 @@ const WindRoseGaugeSlide: React.FC<WindRoseGaugeSlideProps> = ({
                     {hold ? (
                       <span className="wind-rose-peak-hold-readout">
                         <span className="wind-rose-peak-hold-direction">
-                          <span>{Math.round(hold.displayDirectionDegrees)}°</span>
+                          <span>{Math.round(hold.displayDirectionDegrees) % 360}°</span>
                           {getPeakHoldReferenceLabel(hold.directionReference) && (
                             <span className="wind-rose-peak-hold-reference">
                               {getPeakHoldReferenceLabel(hold.directionReference)}
@@ -513,10 +538,14 @@ const areWindRoseGaugeSlidePropsEqual = (
 
   return (
     previousActive === nextActive &&
+    previous.drawingPaused === next.drawingPaused &&
     (previous.screenRotationDegrees ?? 0) === (next.screenRotationDegrees ?? 0) &&
     previous.isUlsaConnected === next.isUlsaConnected &&
     Object.is(previous.windSpeed, next.windSpeed) &&
     previous.windSpeedUnit === next.windSpeedUnit &&
+    previous.directionAvailable === next.directionAvailable &&
+    Object.is(previous.headingSpeed, next.headingSpeed) &&
+    Object.is(previous.windSpeedAverage10m, next.windSpeedAverage10m) &&
     previous.windDirectionContinuous === next.windDirectionContinuous &&
     Object.is(previous.temperature, next.temperature) &&
     Object.is(previous.soundSpeed, next.soundSpeed) &&
@@ -525,6 +554,11 @@ const areWindRoseGaugeSlidePropsEqual = (
     previous.appLogState === next.appLogState &&
     previous.appLogDetail === next.appLogDetail &&
     Object.is(previous.sampleTimestampMs, next.sampleTimestampMs) &&
+    previous.subscribeUnchangedDisplay === next.subscribeUnchangedDisplay &&
+    previous.measurementNotice === next.measurementNotice &&
+    previous.telemetryReceivedAt?.temperature === next.telemetryReceivedAt?.temperature &&
+    previous.telemetryReceivedAt?.soundSpeed === next.telemetryReceivedAt?.soundSpeed &&
+    previous.telemetryReceivedAt?.headingSpeed === next.telemetryReceivedAt?.headingSpeed &&
     previous.themeVariant === next.themeVariant &&
     previous.dataState === next.dataState &&
     previous.onUnitCycle === next.onUnitCycle &&

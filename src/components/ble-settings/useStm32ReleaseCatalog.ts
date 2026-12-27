@@ -35,7 +35,7 @@ export const useStm32ReleaseCatalog = ({
   const [selectedReleaseId, setSelectedReleaseId] = useState<string | null>(null);
   const [catalogBusy, setCatalogBusy] = useState(false);
   const [downloadBusy, setDownloadBusy] = useState(false);
-  const [cachedPackage, setCachedPackage] = useState<CachedStm32Package | null>(null);
+  const [download, setCachedPackage] = useState<CachedStm32Package | null>(null);
   const browserUpdateUnavailableReason = adapterType === 'Capacitor'
     ? null : getStm32WebUpdateUnavailableReason();
   const browserReleaseBlocked = browserUpdateUnavailableReason !== null;
@@ -44,6 +44,10 @@ export const useStm32ReleaseCatalog = ({
     () => releases.find((release) => release.id === selectedReleaseId) ?? null,
     [releases, selectedReleaseId],
   );
+
+  const cachedPackage = selectedRelease && download?.releaseId === selectedRelease.id &&
+    download.packageSha256 === selectedRelease.packageSha256 && download.file.size === selectedRelease.size
+    ? download : null;
 
   const loadReleases = useCallback(async () => {
     setCatalogBusy(true);
@@ -65,7 +69,7 @@ export const useStm32ReleaseCatalog = ({
       setReleases([]);
       setSelectedReleaseId(null);
       onMessage(stm32AlertMessage(
-        getFirmwareCatalogErrorMessage(error, 'STM32 FW package release')
+        getFirmwareCatalogErrorMessage(error)
       ));
     } finally {
       setCatalogBusy(false);
@@ -77,10 +81,10 @@ export const useStm32ReleaseCatalog = ({
   }, [loadReleases]);
 
   useEffect(() => {
-    if (!cachedPackage || cachedPackage.releaseId === selectedReleaseId) return;
+    if (!download || cachedPackage) return;
     setCachedPackage(null);
     onSelectionInvalidated();
-  }, [cachedPackage, onSelectionInvalidated, selectedReleaseId]);
+  }, [cachedPackage, download, onSelectionInvalidated]);
 
   const clearCachedPackage = useCallback(() => setCachedPackage(null), []);
 
@@ -99,13 +103,13 @@ export const useStm32ReleaseCatalog = ({
     try {
       onMessage(stm32StatusMessage('STM32 FW packageを取得しています'));
       const file = await downloadStm32FirmwarePackage(selectedRelease);
-      setCachedPackage({ releaseId: selectedRelease.id, file });
+      setCachedPackage({ releaseId: selectedRelease.id, packageSha256: selectedRelease.packageSha256, file });
       onMessage(stm32StatusMessage('STM32 FW packageを取得しました'));
       return file;
     } catch (error) {
       setCachedPackage(null);
       onMessage(stm32AlertMessage(
-        error instanceof Error ? error.message : 'STM32 FW package取得に失敗しました'
+        getFirmwareCatalogErrorMessage(error, '更新データ')
       ));
       return null;
     } finally {

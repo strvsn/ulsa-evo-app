@@ -27,6 +27,7 @@ import {
 } from '../../services/ota/stm32OtaTransfer';
 import {
   canReuseStoredStm32Package,
+  statusSessionMatchesRelease,
   describeStm32TerminalMessage,
   describeUnknownStm32CancelState,
   describeUnknownStm32WriteState,
@@ -246,8 +247,18 @@ export const useStm32SafeWriteFlow = ({
       if (!isCurrentOperation(operation)) return;
       assertStm32PreparationStatus(uploadStatus);
       setHttpStatus(uploadStatus);
+      // A fresh package upload replaces the device's staging area. Check the
+      // session again after the last status read, even when no package exists.
+      if (!selectedRelease || !statusSessionMatchesRelease(uploadStatus, selectedRelease)) {
+        setNetworkReady(false);
+        setMessage(stm32AlertMessage('本体と更新データの組み合わせが変わりました。接続を確認してください。'));
+        return;
+      }
+      if (isStm32WriteLocked(uploadStatus) || uploadStatus.phase === 'receiving' || uploadStatus.phase === 'verifying') {
+        setMessage(stm32AlertMessage('本体が更新処理中です。電源を切らずにお待ちください。'));
+        return;
+      }
       const canReuseStored = Boolean(
-        uploadStatus && selectedRelease &&
         doesStm32StatusMatchBinding(uploadStatus, session, selectedRelease) &&
         canReuseStoredStm32Package(uploadStatus)
       );
@@ -262,7 +273,7 @@ export const useStm32SafeWriteFlow = ({
           (progress) => {
             if (isCurrentOperation(operation)) setUploadProgress(progress);
           },
-          selectedRelease?.packageSha256,
+          selectedRelease.packageSha256,
           operation.controller.signal,
         );
         if (!isCurrentOperation(operation)) return;
