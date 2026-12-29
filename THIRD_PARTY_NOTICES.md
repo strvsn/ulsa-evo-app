@@ -99,9 +99,9 @@ ULSA EVO App software is distributed under the project MIT License. Dependencies
 | `@babel/types` | `7.29.8` | MIT | development |
 | `@capacitor-community/bluetooth-le` | `8.1.3` | MIT | runtime |
 | `@capacitor/app` | `8.1.1` | MIT | runtime |
-| `@capacitor/cli` | `8.3.0` | MIT | development |
-| `@capacitor/core` | `8.3.0` | MIT | runtime |
-| `@capacitor/ios` | `8.3.0` | MIT | runtime |
+| `@capacitor/cli` | `8.4.3` | MIT | development |
+| `@capacitor/core` | `8.4.3` | MIT | runtime |
+| `@capacitor/ios` | `8.4.3` | MIT | runtime |
 | `@cloudflare/kv-asset-handler` | `0.4.2` | MIT OR Apache-2.0 | development |
 | `@cloudflare/kv-asset-handler` | `0.5.0` | MIT OR Apache-2.0 | development |
 | `@cloudflare/unenv-preset` | `2.15.0` | MIT OR Apache-2.0 | development |

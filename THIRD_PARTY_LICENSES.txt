@@ -9400,7 +9400,7 @@ SOFTWARE.
 
 ==============================================================================
 SHA-256: 9c6ebf3e5ab832ba4d5af38f340978e1fedbfee6e3d23662dfdb8917a9d864dd
-Packages: @capacitor/cli@8.3.0:LICENSE, @capacitor/core@8.3.0:LICENSE, @capacitor/ios@8.3.0:LICENSE
+Packages: @capacitor/cli@8.4.3:LICENSE, @capacitor/core@8.4.3:LICENSE, @capacitor/ios@8.4.3:LICENSE
 ==============================================================================
 
 MIT License

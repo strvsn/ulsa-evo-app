@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "status": "release",
   "product": "ulsa-evo-app",
-  "version": "1.3.0",
-  "iosMarketingVersion": "1.3.0",
-  "releaseTag": "ulsa-evo-app-v1.3.0",
-  "sourceSnapshotSha256": "ef30d26d56d5246f6ca7cb4cd0620d21ef51c4f569faa73866da33c5227b2c08",
+  "version": "1.3.1",
+  "iosMarketingVersion": "1.3.1",
+  "releaseTag": "ulsa-evo-app-v1.3.1",
+  "sourceSnapshotSha256": "76c6067c4bd4e5fc86dc1255f93be94a21bd8edf400a6a041695d15dbc2ab7e8",
   "files": [
     {
       "path": ".browserslistrc",
@@ -280,7 +280,7 @@
     {
       "path": "ios/App/App.xcodeproj/project.pbxproj",
       "size": 21036,
-      "sha256": "b2c8f4bca1b55fb44501e3bd10d3084462ce69947bef33bb71ddd3f3b8f318a7"
+      "sha256": "6adf1b670ee3c541bdb42944c9115af68838fd7509babdbef2bd5140bd344c9b"
     },
     {
       "path": "ios/App/App.xcodeproj/project.xcworkspace/contents.xcworkspacedata",
@@ -295,7 +295,7 @@
     {
       "path": "ios/App/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved",
       "size": 408,
-      "sha256": "71ac254e1ab876dc8ffda52c43896c165304395f69ca73ece520947db4d7a68a"
+      "sha256": "1b77b6b9119944d4a7dd559ecc8ecfc8c3177b90cba7dfcdba10f8ebe33f24bf"
     },
     {
       "path": "ios/App/App/App.entitlements",
@@ -405,7 +405,7 @@
     {
       "path": "ios/App/CapApp-SPM/Package.swift",
       "size": 1086,
-      "sha256": "0293ed505f5fb5173ed5b05ff3456a0cd763d33aae9bb6bf1cc83cc46cbc846d"
+      "sha256": "322ae74702b3a43fe3a0322a2e288b270a6eaf402e40fde3751360d038f4096d"
     },
     {
       "path": "ios/App/CapApp-SPM/README.md",
@@ -429,13 +429,13 @@
     },
     {
       "path": "package-lock.json",
-      "size": 511643,
-      "sha256": "e28f778b559da621a2515744d7a7f6f3440967b6518716fef60775299c3f174b"
+      "size": 511640,
+      "sha256": "6ad14a91ba4f194cbbf50b4c742c0bab0f3e391927bcec654ad8bbd73893a4b2"
     },
     {
       "path": "package.json",
-      "size": 4450,
-      "sha256": "907ab2fdf989495de0cff61f61fe1ec8d54772327e1ba2b01fefe065ab70ecd4"
+      "size": 4447,
+      "sha256": "cd1588152df161d02c0dc422092cd6142046ba4d06978708d103805875c3ab37"
     },
     {
       "path": "public/apple-touch-icon.png",
@@ -510,12 +510,12 @@
     {
       "path": "sbom/development.cdx.json",
       "size": 464247,
-      "sha256": "484dd64870076761270f6fa1dd80d7074f425f0322939a1a33469a33a84c439b"
+      "sha256": "d627c8d6d5440a8e8e2c193c56719e14f6fbcb9ab6b3759c92068824d33591c2"
     },
     {
       "path": "sbom/runtime.cdx.json",
       "size": 27412,
-      "sha256": "277a9a011e03e118aec84530d63c07100fce3eb13043bb0d9a337e0ddb2f67e8"
+      "sha256": "e69dd823fdac597818786a2a15127fbd2f4f4070b3aa06c2256a01f3d695a909"
     },
     {
       "path": "scripts/build-cloudflare-pages.mjs",
@@ -3095,12 +3095,12 @@
     {
       "path": "THIRD_PARTY_LICENSES.txt",
       "size": 870457,
-      "sha256": "eaec1926a67219ba7a19eb55527248384c4386b45795218c12ec5887f006be02"
+      "sha256": "e53a87a463c73930515f913186dd628a22ddd3aa38a74e2cd463a6069e5fdf61"
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
       "size": 55657,
-      "sha256": "de1f1c8b128f8ddf57d88d84d289f231ee5ab6e30ae0bda8d05a81e9667e107a"
+      "sha256": "f59082d9b6f7a2247f4f4d689c2c734b479a5c909077d30e145e583f6cb60aa6"
     },
     {
       "path": "tsconfig.json",
